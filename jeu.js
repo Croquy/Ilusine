@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.7.2';
+const VERSION = '0.7.3';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -319,8 +319,7 @@ function dessineTapis(t, c) {
     const f = forme(x, y, b);
     ctx.save(); ctx.translate(ox + (x + .5) * c, oy + (y + .5) * c); ctx.rotate(ANGLE(f.ent));
     if (f.type === 'virage') {
-      ctx.scale(f.tourne, 1);                                // le virage à gauche est le miroir du virage à droite
-      ctx.scale(1, f.tourne);
+      ctx.scale(1, f.tourne);                                // le virage à gauche est le miroir (haut-bas) du virage à droite
       ctx.drawImage(virage(), -c / 2, -c / 2, c, c);
       ctx.save(); ctx.translate(-c / 2, c / 2); ctx.fillStyle = 'rgba(255,255,255,.10)';   // rayures qui défilent dans la courbe
       for (let i = -1; i < 4; i++) {
@@ -405,7 +404,7 @@ function dessineBatiments(t, c) {
       ctx.restore();
     } else if (b.type === 'scierie') {
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 5, p.y + h * .98, w * .5, h * .14, 0, 0, 7); ctx.fill();
-      const hh = dessineBatiment(IMG.scierie, cx, cy, w);
+      ctx.drawImage(IMG.scierie, p.x, p.y, w, h); const hh = h;
       if (b.actif) {                                         // fumée des cheminées
         for (let k = 0; k < 2; k++) for (let i = 0; i < 4; i++) {
           const u = ((t * .5 + i / 4 + k * .3) % 1), fx = cx + w * (k ? .14 : .01) + Math.sin(u * 6 + k) * 5, fy = cy - hh * .42 - u * c * 1.2;
@@ -414,9 +413,9 @@ function dessineBatiments(t, c) {
       }
       for (let i = 0; i < 4; i++) { ctx.fillStyle = i < b.stock ? '#c98f5a' : 'rgba(255,255,255,.18)'; ctx.fillRect(p.x + w * .12 + i * c * .2, p.y + h + c * .06, c * .15, c * .06); }
     } else if (b.type === 'concasseur') {
-      const img = IMG.concasseur, lg = Math.min(w, h * img.naturalWidth / img.naturalHeight), vib = b.actif ? Math.sin(t * 50) * .9 : 0;
+      const img = IMG.concasseur, vib = b.actif ? Math.sin(t * 50) * .9 : 0;
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 4, p.y + h * .96, w * .46, h * .1, 0, 0, 7); ctx.fill();
-      dessineBatiment(img, cx + vib, cy, lg);
+      ctx.drawImage(img, p.x + vib, p.y, w, h);
       for (let i = 0; i < 4; i++) { ctx.fillStyle = i < b.stock ? '#d0d0c8' : 'rgba(255,255,255,.18)'; ctx.fillRect(p.x + w * .12 + i * c * .2, p.y + h + c * .06, c * .15, c * .06); }
     } else if (b.type === 'pont') {
       ctx.save(); ctx.translate(cx, p.y + c * .15); ctx.rotate(-Math.PI / 2);
@@ -446,14 +445,13 @@ function dessinePorts(t, c) {
         const vers = bt.dir, dedans = vers === (d + 2) % 4, dehors = vers === d;
         if (!dedans && !dehors) continue;
         const bon = dedans ? es.acc.length > 0 : !!es.prod;
-        ctx.save(); ctx.translate(mx, my); ctx.rotate(Math.atan2(dedans ? -D4[d][1] : D4[d][1], dedans ? -D4[d][0] : D4[d][0]) + (dedans ? 0 : Math.PI) + (dedans ? 0 : 0));
+        // la pointe va dans le sens de circulation : vers la machine (entrée) ou loin d'elle (sortie)
+        ctx.save(); ctx.translate(mx, my); ctx.rotate(dedans ? Math.atan2(-D4[d][1], -D4[d][0]) : Math.atan2(D4[d][1], D4[d][0]));
         if (bon) {
-          // la pointe va vers le sens de circulation : vers la machine (entrée) ou loin d'elle (sortie)
-          ctx.rotate(0);
           ctx.fillStyle = dedans ? '#59e08a' : '#ffb347'; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
           const k = c * .17; ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(-k * .8, -k * .9); ctx.lineTo(-k * .8, k * .9); ctx.closePath(); ctx.stroke(); ctx.fill();
         } else {
-          ctx.rotate(-Math.atan2(dedans ? -D4[d][1] : D4[d][1], dedans ? -D4[d][0] : D4[d][0]) - (dedans ? 0 : Math.PI));
+          ctx.rotate(-(dedans ? Math.atan2(-D4[d][1], -D4[d][0]) : Math.atan2(D4[d][1], D4[d][0])));
           ctx.strokeStyle = '#ff5a5a'; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; const k = c * .1;
           ctx.beginPath(); ctx.moveTo(-k, -k); ctx.lineTo(k, k); ctx.moveTo(k, -k); ctx.lineTo(-k, k); ctx.stroke();
         }
