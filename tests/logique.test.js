@@ -196,3 +196,26 @@ test('tourner : sens choisi à la main, que l\'automatisme ne touche plus, et qu
   assert.ok(n.tapis['5,9'].fixe);
   assert.ok(n.tapis['4,9'].l, 'les liens sont gardés');
 });
+
+test('raccord : des morceaux de tapis tracés séparément (dans n\'importe quel ordre) forment une ligne qui va jusqu\'au Hub', () => {
+  for (const ordre of [0, 1]) {
+    const m = depart();
+    const morceaux = [[[5, 4], [5, 5]], [[5, 6], [5, 7]], [[5, 8], [6, 8]]];
+    (ordre ? morceaux.slice().reverse().map(p => p.slice().reverse()) : morceaux).forEach(p => trace(m, p));
+    trace(m, ordre ? [[5, 9], [4, 9]] : [[4, 9], [5, 9]]);
+    for (const k of ['5,4', '5,5', '5,6', '5,7', '5,8']) assert.strictEqual(m.tapis[k].dir, 0, k + ' monte vers le pont');
+    assert.strictEqual(m.tapis['6,8'].dir, 3);                  // sort de la scierie, puis monte
+    assert.strictEqual(m.tapis['5,9'].dir, 1);                  // entre dans la scierie
+    assert.strictEqual(m.tapis['4,9'].dir, 1);
+  }
+});
+
+test('tourner : au bout de 4 touches le tapis redevient automatique', () => {
+  const m = depart();
+  trace(m, [[4, 9], [5, 9]]);
+  for (let i = 0; i < 3; i++) L.tournerTapis(m, 5, 9);
+  assert.ok(m.tapis['5,9'].fixe);
+  L.tournerTapis(m, 5, 9);
+  assert.ok(!m.tapis['5,9'].fixe);
+  assert.strictEqual(m.tapis['5,9'].dir, 1);
+});

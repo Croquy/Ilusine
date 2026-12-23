@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.5.0';
+const VERSION = '0.5.1';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -84,7 +84,7 @@ function ajuste(premier) {
   // Sur ordinateur : on force un format de téléphone au centre de la fenêtre, pour tester comme sur le S23 (hauteur x 0,52).
   const hauteur = Jeu.hauteurUtile(), largeur = Jeu.largeurUtile();
   $('app').style.height = hauteur + 'px';
-  $('app').style.width = largeur > 700 ? Math.round(Math.min(largeur, hauteur * .52)) + 'px' : '';
+  $('app').style.width = largeur > hauteur * .62 ? Math.round(Math.min(largeur, hauteur * .52)) + 'px' : '';
   W = toile.clientWidth; H = toile.clientHeight;
   const n = Jeu.nettete(3, 1.75);
   toile.width = Math.round(W * n); toile.height = Math.round(H * n);
@@ -92,6 +92,7 @@ function ajuste(premier) {
   if (premier) recentre(); else bornes();
 }
 addEventListener('resize', () => ajuste(false));
+addEventListener('scroll', () => { if (scrollY || scrollX) scrollTo(0, 0); });   // la fenêtre ne doit jamais défiler : le haut et le bas du jeu restent visibles
 
 // ---- Doigts : un doigt trace / construit / gomme (ou déplace la carte s'il part d'une case bloquée), deux doigts déplacent et zooment ----
 const doigts = new Map();
@@ -332,13 +333,13 @@ function dessineBatiments(t, c) {
     if (b.type === 'bucheron') {
       const tremble = b.t > 1.9 ? Math.sin(t * 60) * .8 : 0;
       ctx.save(); ctx.translate(cx, cy); ctx.rotate((b.rot || 0) * Math.PI / 2);
-      const L2 = (b.rot & 1 ? h : w) * 1.12;
+      const L2 = (b.rot & 1 ? h : w) * 1.0;
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(4, c * .34, L2 * .42, c * .16, 0, 0, 7); ctx.fill();
       dessineBatiment(IMG[MACHINE_BOIS], tremble, 0, L2);
       ctx.restore();
     } else if (b.type === 'scierie') {
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 5, p.y + h * .98, w * .5, h * .14, 0, 0, 7); ctx.fill();
-      const hh = dessineBatiment(IMG.scierie, cx, cy + h * .02, w * 1.12);
+      const hh = dessineBatiment(IMG.scierie, cx, cy, w);
       if (b.actif) {                                         // fumée des cheminées
         for (let k = 0; k < 2; k++) for (let i = 0; i < 4; i++) {
           const u = ((t * .5 + i / 4 + k * .3) % 1), fx = cx + w * (k ? .14 : .01) + Math.sin(u * 6 + k) * 5, fy = cy - hh * .42 - u * c * 1.2;
@@ -357,6 +358,51 @@ function dessineBatiments(t, c) {
   });
 }
 
+// Raccords : sur chaque case qui touche une machine, une flèche verte (le tapis entre dans la machine), orange (il en sort) ou une croix rouge
+// (le tapis ne sert à rien à cette machine). En mode Tapis ou Tourner, de petits points montrent où on peut brancher.
+function dessinePorts(t, c) {
+  const voir = mode === 'tapis' || mode === 'tourner', D4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  m.bat.forEach(b => {
+    const es = L.ES[b.type];
+    if (!es || b.type === 'pont') return;
+    for (let x = b.x; x < b.x + b.w; x++) for (let y = b.y; y < b.y + b.h; y++) for (let d = 0; d < 4; d++) {
+      const nx = x + D4[d][0], ny = y + D4[d][1];
+      if (nx >= b.x && nx < b.x + b.w && ny >= b.y && ny < b.y + b.h) continue;
+      const g = L.genreCase(m, nx, ny), bt = m.tapis[L.cle(nx, ny)];
+      const mx = ox + (x + .5 + D4[d][0] * .5) * c, my = oy + (y + .5 + D4[d][1] * .5) * c;
+      if (mx < -c || my < -c || mx > W + c || my > H + c) continue;
+      if (g === 'tapis' && !bt.kind) {
+        const vers = bt.dir, dedans = vers === (d + 2) % 4, dehors = vers === d;
+        if (!dedans && !dehors) continue;
+        const bon = dedans ? es.acc.length > 0 : !!es.prod;
+        ctx.save(); ctx.translate(mx, my); ctx.rotate(Math.atan2(dedans ? -D4[d][1] : D4[d][1], dedans ? -D4[d][0] : D4[d][0]) + (dedans ? 0 : Math.PI) + (dedans ? 0 : 0));
+        if (bon) {
+          // la pointe va vers le sens de circulation : vers la machine (entrée) ou loin d'elle (sortie)
+          ctx.rotate(0);
+          ctx.fillStyle = dedans ? '#59e08a' : '#ffb347'; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+          const k = c * .17; ctx.beginPath(); ctx.moveTo(k, 0); ctx.lineTo(-k * .8, -k * .9); ctx.lineTo(-k * .8, k * .9); ctx.closePath(); ctx.stroke(); ctx.fill();
+        } else {
+          ctx.rotate(-Math.atan2(dedans ? -D4[d][1] : D4[d][1], dedans ? -D4[d][0] : D4[d][0]) - (dedans ? 0 : Math.PI));
+          ctx.strokeStyle = '#ff5a5a'; ctx.lineWidth = 3.5; ctx.lineCap = 'round'; const k = c * .1;
+          ctx.beginPath(); ctx.moveTo(-k, -k); ctx.lineTo(k, k); ctx.moveTo(k, -k); ctx.lineTo(-k, k); ctx.stroke();
+        }
+        ctx.restore();
+      } else if (g === 'vide' && voir) {
+        ctx.fillStyle = 'rgba(130,230,255,' + (.35 + .2 * Math.sin(t * 3 + x + y)) + ')';
+        ctx.beginPath(); ctx.arc(mx, my, c * .06, 0, 7); ctx.fill();
+      }
+    }
+  });
+}
+function dessineVerrous(c) {
+  if (mode !== 'tourner') return;
+  for (const k in m.tapis) {
+    const b = m.tapis[k]; if (!b.fixe) continue;
+    const [x, y] = k.split(',').map(Number), px = ox + (x + .84) * c, py = oy + (y + .16) * c;
+    ctx.fillStyle = '#ffb347'; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(px, py, c * .09, 0, 7); ctx.stroke(); ctx.fill();
+  }
+}
 function dessineFantome(c) {
   const d = L.dims(piece, rotC), x = ox + fantome.x * c, y = oy + fantome.y * c, w = d[0] * c, h = d[1] * c;
   const cat = L.CATALOGUE[piece], img = IMG[cat.sprite], ok = fantome.ok;
@@ -378,7 +424,7 @@ function dessine(t) {
   ctx.fillStyle = '#0b0a10'; ctx.fillRect(0, 0, W, H);
   if (!pretes()) { ctx.fillStyle = '#c9c2e0'; ctx.font = '700 14px Quicksand, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Chargement…', W / 2, H / 2); return; }
   ctx.drawImage(IMG.ile, ox, oy, m.w * c, m.h * c);
-  dessineTapis(t, c); dessineObjets(c); dessineBatiments(t, c);
+  dessineTapis(t, c); dessineObjets(c); dessineBatiments(t, c); dessinePorts(t, c); dessineVerrous(c);
   if (fantome && piece) dessineFantome(c);
   if (trace) {                                               // case sous le doigt
     const x = ox + trace.x * c, y = oy + trace.y * c;
@@ -406,7 +452,7 @@ function interface_() {
     else if (m.stats.planches === 0) aide = 'Le bois arrive. Les planches vont sortir.';
     else aide = 'Trace maintenant de la scierie jusqu\'au pont, vers le Hub.';
   }
-  if (mode === 'tourner') aide = 'Touche un tapis pour le tourner d\'un quart de tour. Un tapis tourné à la main ne change plus tout seul.';
+  if (mode === 'tourner') aide = 'Touche un tapis pour le tourner d\'un quart de tour. Un point orange = sens verrouillé. Au bout de 4 touches, il redevient automatique.';
   if (mode === 'construire' && piece && !aide) aide = 'Glisse sur la carte, relâche pour poser. Touche une machine pour la tourner, glisse-la pour la déplacer.';
   if (aide !== derAide) { $('aide').textContent = aide; $('aide').hidden = !aide; derAide = aide; }
 }
