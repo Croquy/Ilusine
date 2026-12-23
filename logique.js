@@ -1,0 +1,237 @@
+// Îlusine : la logique du jeu (sans dessin, sans écran), pour pouvoir la tester avec `node --test`.
+// Le monde est une grille. Des tapis (une direction par case) portent des objets ; des bâtiments les fabriquent, les
+// transforment ou les reçoivent. Le Hub est en haut de l'écran, relié à la Prairie par un pont.
+(function (racine) {
+  var DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // 0 haut, 1 droite, 2 bas, 3 gauche
+  var VITESSE = 2.2;      // cases par seconde sur un tapis
+  var ECART = 0.42;       // distance minimale entre deux objets sur un tapis (en cases)
+  var CYCLE_BUCHERON = 2.4;
+  var CYCLE_SCIERIE = 1.3;
+  var STOCK_SCIERIE = 4;
+  var COMMANDES = [6, 12, 24, 40, 60];
+
+  function total(i) { return i < COMMANDES.length ? COMMANDES[i] : 60 + (i - COMMANDES.length + 1) * 20; }
+  function cle(x, y) { return x + ',' + y; }
+
+  // Ajuster ici pour changer la carte : tout le reste (dessin, tracé) s'en sert.
+  function creerMonde() {
+    var m = {
+      w: 7, h: 11, temps: 0, bat: [], tapis: {}, decor: {}, events: [],
+      hub: { idx: 0, livre: 0, total: total(0), livreTotal: 0, mange: 0, refus: 0 },
+      stats: { bois: 0, planches: 0 }
+    };
+    // Le Hub et la mer autour de lui (haut de l'écran), le pont tout en bas du Hub.
+    var x, y;
+    for (y = 0; y < 2; y++) for (x = 0; x < m.w; x++) m.decor[cle(x, y)] = 'mer';
+    m.bat.push({ type: 'hub', x: 2, y: 0, w: 3, h: 2 });
+    m.bat.push({ type: 'pont', x: 3, y: 2, w: 1, h: 1 });
+    // Prairie : une lisière d'arbres à gauche (avec trois bûcherons), un lac, deux cristaux.
+    for (y = 2; y < m.h; y++) m.decor[cle(0, y)] = 'arbre';
+    [3, 6, 9].forEach(function (yy) { delete m.decor[cle(0, yy)]; m.bat.push({ type: 'bucheron', x: 0, y: yy, w: 1, h: 1, t: Math.random() * 1.5 }); });
+    for (y = 6; y < 8; y++) for (x = 2; x < 4; x++) m.decor[cle(x, y)] = 'lac';
+    m.decor[cle(6, 9)] = 'cristal';
+    m.decor[cle(5, 3)] = 'cristal';
+    m.bat.push({ type: 'scierie', x: 4, y: 5, w: 2, h: 2, stock: 0, t: 0, sortie: 0, actif: false });
+    return m;
+  }
+
+  function batAt(m, x, y) {
+    for (var i = 0; i < m.bat.length; i++) {
+      var b = m.bat[i];
+      if (x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h) return b;
+    }
+    return null;
+  }
+  function dedans(m, x, y) { return x >= 0 && y >= 0 && x < m.w && y < m.h; }
+  function genre(m, x, y) {
+    if (!dedans(m, x, y)) return null;
+    if (m.decor[cle(x, y)]) return 'bloc';
+    if (batAt(m, x, y)) return 'bat';
+    if (m.tapis[cle(x, y)]) return 'tapis';
+    return 'vide';
+  }
+
+  // Place un objet au début d'un tapis s'il y a de la place.
+  function poser(t, type, depuis) {
+    var dernier = t.items[t.items.length - 1];
+    if (dernier && dernier.t < ECART) return false;
+    t.items.push({ type: type, t: 0, de: depuis });
+    return true;
+  }
+
+  // Les tapis posés contre un bâtiment qui s'en éloignent : c'est par là qu'il sort ses objets.
+  function sorties(m, b) {
+    var res = [];
+    for (var x = b.x; x < b.x + b.w; x++) for (var y = b.y; y < b.y + b.h; y++) {
+      for (var d = 0; d < 4; d++) {
+        var nx = x + DIRS[d][0], ny = y + DIRS[d][1];
+        if (nx >= b.x && nx < b.x + b.w && ny >= b.y && ny < b.y + b.h) continue;
+        var t = m.tapis[cle(nx, ny)];
+        if (!t) continue;
+        var cx = nx + DIRS[t.dir][0], cy = ny + DIRS[t.dir][1];
+        if (cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h) continue; // pointe vers le bâtiment : c'est une entrée
+        if (res.indexOf(t) < 0) res.push(t);
+      }
+    }
+    return res;
+  }
+  function sortir(m, b, type) {
+    var s = sorties(m, b);
+    for (var i = 0; i < s.length; i++) {
+      var t = s[(i + (b.rr || 0)) % s.length];
+      if (poser(t, type, t.dir)) { b.rr = (b.rr || 0) + i + 1; return true; }
+    }
+    return false;
+  }
+
+  function accepter(m, b, type) {
+    if (b.type === 'scierie') {
+      if (type === 'bois' && b.stock < STOCK_SCIERIE) { b.stock++; m.stats.bois++; return true; }
+      return false;
+    }
+    if (b.type === 'hub' || b.type === 'pont') {
+      var h = m.hub;
+      if (type === 'planche') {
+        h.livre++; h.livreTotal++; h.mange = 0.5;
+        m.stats.livrees = (m.stats.livrees || 0) + 1;
+        if (h.livre >= h.total) {
+          m.events.push({ t: 'commande', idx: h.idx });
+          h.idx++; h.livre = 0; h.total = total(h.idx);
+        } else m.events.push({ t: 'livre' });
+        return true;
+      }
+      if (h.refus <= 0) { h.refus = 2.5; m.events.push({ t: 'refus' }); }
+      return false;
+    }
+    return false;
+  }
+
+  function avancer(m, x, y, t, dt) {
+    var it = t.items, i;
+    for (i = 0; i < it.length; i++) {
+      var lim = i === 0 ? 1 : it[i - 1].t - ECART;
+      it[i].t = Math.min(it[i].t + VITESSE * dt, Math.max(lim, it[i].t));
+    }
+    var f = it[0];
+    if (!f || f.t < 1) return;
+    var nx = x + DIRS[t.dir][0], ny = y + DIRS[t.dir][1];
+    var suivant = m.tapis[cle(nx, ny)], b;
+    if (suivant) {
+      if (suivant.dir === (t.dir + 2) % 4) return;           // tapis face à face : bloqué
+      if (poser(suivant, f.type, t.dir)) it.shift();
+    } else if ((b = batAt(m, nx, ny))) {
+      if (accepter(m, b, f.type)) it.shift();
+    }
+  }
+
+  function maj(m, dt) {
+    m.temps += dt;
+    var h = m.hub;
+    h.mange = Math.max(0, h.mange - dt); h.refus = Math.max(0, h.refus - dt);
+    m.bat.forEach(function (b) {
+      if (b.type === 'bucheron') {
+        b.t += dt;
+        if (b.t >= CYCLE_BUCHERON) { if (sortir(m, b, 'bois')) b.t = 0; else b.t = CYCLE_BUCHERON; }
+      } else if (b.type === 'scierie') {
+        b.actif = false;
+        if (b.stock > 0 && b.sortie < 3) {
+          b.actif = true; b.t += dt;
+          if (b.t >= CYCLE_SCIERIE) { b.t = 0; b.stock--; b.sortie++; m.stats.planches++; }
+        }
+        if (b.sortie > 0 && sortir(m, b, 'planche')) b.sortie--;
+      }
+    });
+    for (var k in m.tapis) {
+      var p = k.split(',');
+      avancer(m, +p[0], +p[1], m.tapis[k], dt);
+    }
+  }
+
+  // ---- Tracer au doigt ----
+  function dirDe(x, y, nx, ny) {
+    for (var d = 0; d < 4; d++) if (x + DIRS[d][0] === nx && y + DIRS[d][1] === ny) return d;
+    return -1;
+  }
+  function poserTapis(m, x, y, dir) {
+    var t = m.tapis[cle(x, y)];
+    if (t) t.dir = dir; else m.tapis[cle(x, y)] = { dir: dir, items: [] };
+  }
+  function enleverTapis(m, x, y) { delete m.tapis[cle(x, y)]; }
+
+  function debutTrace(m, x, y) {
+    if (genre(m, x, y) === 'bloc' || genre(m, x, y) === null) return null;
+    return { x: x, y: y, bouge: false, depart: genre(m, x, y), pile: [{ x: x, y: y, cree: false }] };
+  }
+  // Un pas vers une case voisine. Rend faux si c'est impossible (hors carte, décor).
+  function pasTrace(m, tr, nx, ny) {
+    var dir = dirDe(tr.x, tr.y, nx, ny);
+    if (dir < 0) return false;
+    var g = genre(m, nx, ny);
+    if (g === null || g === 'bloc') return false;
+    var pile = tr.pile, dernier = pile[pile.length - 1], avant = pile[pile.length - 2];
+    tr.bouge = true;
+    if (avant && avant.x === nx && avant.y === ny) {            // demi-tour : on défait la dernière case
+      pile.pop();
+      if (dernier.cree) enleverTapis(m, dernier.x, dernier.y);
+      if (genre(m, nx, ny) === 'tapis' && pile.length >= 2) {
+        var a = pile[pile.length - 2];
+        poserTapis(m, nx, ny, dirDe(a.x, a.y, nx, ny));
+      }
+      tr.x = nx; tr.y = ny;
+      return true;
+    }
+    var gl = genre(m, tr.x, tr.y);
+    if (gl === 'vide') { poserTapis(m, tr.x, tr.y, dir); dernier.cree = true; }
+    else if (gl === 'tapis') poserTapis(m, tr.x, tr.y, dir);
+    if (g === 'vide') { poserTapis(m, nx, ny, dir); pile.push({ x: nx, y: ny, cree: true }); }
+    else if (g === 'tapis') { poserTapis(m, nx, ny, dir); pile.push({ x: nx, y: ny, cree: false }); }
+    else pile.push({ x: nx, y: ny, cree: false });
+    tr.x = nx; tr.y = ny;
+    return true;
+  }
+  // Lever le doigt : un simple toucher sur un tapis l'enlève.
+  function finTrace(m, tr) {
+    if (tr && !tr.bouge && tr.depart === 'tapis') enleverTapis(m, tr.x, tr.y);
+  }
+  // Va de la case du doigt à la nouvelle, une case à la fois (le doigt peut en sauter).
+  function deplacerTrace(m, tr, cx, cy) {
+    var garde = 0;
+    while ((tr.x !== cx || tr.y !== cy) && garde++ < 30) {
+      var dx = cx - tr.x, dy = cy - tr.y, ok;
+      var premier = Math.abs(dx) >= Math.abs(dy);
+      var sx = Math.sign(dx), sy = Math.sign(dy);
+      if (premier && sx) ok = pasTrace(m, tr, tr.x + sx, tr.y) || (sy && pasTrace(m, tr, tr.x, tr.y + sy));
+      else if (sy) ok = pasTrace(m, tr, tr.x, tr.y + sy) || (sx && pasTrace(m, tr, tr.x + sx, tr.y));
+      else ok = pasTrace(m, tr, tr.x + sx, tr.y);
+      if (!ok) break;
+    }
+  }
+
+  // ---- Sauvegarde (v1). Un changement de format se convertit à la lecture, sans rien effacer. ----
+  function exporter(m) {
+    var t = [];
+    for (var k in m.tapis) { var p = k.split(','); t.push([+p[0], +p[1], m.tapis[k].dir]); }
+    return { v: 1, tapis: t, hub: { idx: m.hub.idx, livre: m.hub.livre, livreTotal: m.hub.livreTotal } };
+  }
+  function importer(m, s) {
+    if (!s || typeof s !== 'object') return false;
+    (s.tapis || []).forEach(function (a) {
+      if (genre(m, a[0], a[1]) === 'vide' && a[2] >= 0 && a[2] < 4) poserTapis(m, a[0], a[1], a[2]);
+    });
+    if (s.hub) {
+      var i = Math.max(0, s.hub.idx | 0);
+      m.hub.idx = i; m.hub.total = total(i);
+      m.hub.livre = Math.min(Math.max(0, s.hub.livre | 0), m.hub.total - 1);
+      m.hub.livreTotal = Math.max(0, s.hub.livreTotal | 0);
+    }
+    return true;
+  }
+
+  var L = {
+    DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, maj: maj, genre: genre, batAt: batAt, total: total, cle: cle,
+    debutTrace: debutTrace, pasTrace: pasTrace, deplacerTrace: deplacerTrace, finTrace: finTrace, enleverTapis: enleverTapis,
+    poserTapis: poserTapis, exporter: exporter, importer: importer, sorties: sorties
+  };
+  if (typeof module !== 'undefined') module.exports = L;
+  racine.Logique = L;
+})(typeof window !== 'undefined' ? window : globalThis);
