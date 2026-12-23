@@ -3,7 +3,7 @@
 Jeu mobile d'automatisation (PWA, portrait) : on trace des tapis au doigt pour amener du bois à la scierie, puis des planches au Hub.
 Dossier de jeu : https://claude.ai/artifact/8conrhdooBDkwaACpfszXk
 
-## État : prototype 0.7.0 (la Prairie seulement, rendu réaliste)
+## État : prototype 0.7.1 (la Prairie seulement, rendu réaliste)
 Question du proto : est-ce agréable de tracer des tapis au doigt ? (Élise : oui, validé sur téléphone avec la v0.1.)
 - **On construit soi-même** : bouton Construire, on choisit dans la palette (abatteuse près des arbres, scierie, puis jonction et croisement), on glisse et on relâche pour poser. Toucher une machine la tourne, la glisser la déplace, Gomme la retire. Au départ il n'y a que le Hub et le pont.
 - **Sens des tapis automatique** : on peut tracer dans n'importe quel sens, la bande roule de la sortie d'une machine vers une entrée (abatteuse vers scierie, scierie vers Hub). Les tapis d'une même ligne sont « liés » (`l` dans chaque case) ; `orienter()` de `logique.js` recalcule les sens après un tracé, une construction ou un retrait. Si rien ne dit le sens, on garde celui du tracé. Le bouton **Tourner** fait faire un quart de tour à un tapis : il est alors verrouillé (`fixe`).

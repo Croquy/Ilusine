@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.7.0';
+const VERSION = '0.7.1';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -12,6 +12,8 @@ let sale = false, dernierSauve = 0;
 function sauver() { try { localStorage.setItem(CLE, JSON.stringify(L.exporter(m))); sale = false; dernierSauve = Date.now(); } catch (e) {} }
 window.sauver = sauver;
 const reg = Jeu.reglagesSonVibration('ilusine');
+const modeTest = Jeu.reglage('ilusineTest', false);   // quantités des commandes divisées par cinq, pour essayer vite tous les paliers
+L.reglerEchelle(modeTest.val ? .2 : 1);
 
 // ---- Images ----
 const MACHINE_BOIS = 'abatteuse-verte';   // l'engin qui coupe le bois : 'abatteuse-verte' ou 'abatteuse-jaune' (choix d'Élise à confirmer)
@@ -536,6 +538,8 @@ function boucle(ms) {
 }
 
 // ---- Réglages ----
+function texteTest() { $('bt-test').textContent = 'Mode test (quantités ÷ 5) : ' + (modeTest.val ? 'oui' : 'non'); }
+$('bt-test').onclick = () => { modeTest.bascule(); L.reglerEchelle(modeTest.val ? .2 : 1); texteTest(); derRappel = ''; };
 function texteVib() { $('bt-vib').textContent = 'Vibration : ' + (reg.vibration.val ? 'oui' : 'non'); }
 $('bt-vib').onclick = () => { reg.vibration.bascule(); texteVib(); if (reg.vibration.val) Jeu.vibre(40); };
 Jeu.boutonEco($('bt-eco'), () => ajuste(false));
@@ -583,7 +587,7 @@ function majPalette() {
   bTourner.hidden = !(piece && L.CATALOGUE[piece].tourne);
 }
 $('vers').textContent = 'Version ' + VERSION;
-texteVib(); majPalette();
+texteVib(); texteTest(); majPalette();
 // Après pwa.js : son zoom (mode « site pour ordinateur » de Brave) doit être posé avant qu'on mesure l'écran.
 function demarre() { ajuste(true); requestAnimationFrame(boucle); }
 if (document.readyState === 'loading') addEventListener('DOMContentLoaded', demarre); else demarre();

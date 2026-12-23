@@ -256,3 +256,12 @@ test('une ligne qui longe une machine ne lui prend pas sa production', () => {
   assert.strictEqual(m.hub.stock.calcaire, 0);
   assert.ok(!Object.values(m.tapis).some(t => t.items.length), 'rien ne coule sur cette ligne');
 });
+
+test('mode test : les quantités des commandes sont divisées par cinq', () => {
+  L.reglerEchelle(.2);
+  try {
+    assert.deepStrictEqual(L.commande(0).demande, { planche: 4 });
+    assert.deepStrictEqual(L.commande(3).demande, { bloc: 4, planche: 4 });
+  } finally { L.reglerEchelle(1); }
+  assert.deepStrictEqual(L.commande(0).demande, { planche: 20 });
+});
