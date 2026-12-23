@@ -23,10 +23,14 @@
     { qui: 'gaspard', demande: { planche: 60, bloc: 40 } }
   ];
   var OBJETS = ['planche', 'calcaire', 'bloc'];   // ce que le Hub range dans son stock (le bois brut est refusé)
+  var echelle = 1;     // « mode test » : 0,2 divise toutes les quantités par cinq
+  function reglerEchelle(e) { echelle = e > 0 ? e : 1; }
   function commande(i) {
-    if (i < COMMANDES.length) return COMMANDES[i];
-    var k = i - COMMANDES.length + 1;
-    return { qui: 'gaspard', demande: { planche: 60 + 20 * k, bloc: 40 + 10 * k } };
+    var c = i < COMMANDES.length ? COMMANDES[i] : { qui: 'gaspard', demande: { planche: 60 + 20 * (i - COMMANDES.length + 1), bloc: 40 + 10 * (i - COMMANDES.length + 1) } };
+    if (echelle === 1) return c;
+    var d = {};
+    for (var k in c.demande) d[k] = Math.max(1, Math.round(c.demande[k] * echelle));
+    return { qui: c.qui, demande: d };
   }
 
   // Ce qu'on peut construire. `palier` : numéro de commande du Hub à atteindre (0 = dès le départ). Pour ajouter une machine : une ligne ici,
@@ -530,7 +534,7 @@
   }
 
   var L = {
-    DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, commande: commande, OBJETS: OBJETS, maj: maj, genre: genre, batAt: batAt, cle: cle,
+    DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, commande: commande, reglerEchelle: reglerEchelle, OBJETS: OBJETS, maj: maj, genre: genre, batAt: batAt, cle: cle,
     debutTrace: debutTrace, pasTrace: pasTrace, deplacerTrace: deplacerTrace, finTrace: finTrace, enleverTapis: enleverTapis,
     poserTapis: poserTapis, ES: ES, genreCase: genre, tournerTapis: tournerTapis, joindre: joindre, orienter: orienter, lier: lier, exporter: exporter, importer: importer, sorties: sorties,
     CATALOGUE: CATALOGUE, dims: dims, disponible: disponible, peutConstruire: peutConstruire, construire: construire, ramassable: ramassable, retirer: retirer
