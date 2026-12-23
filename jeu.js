@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.2.2';
+const VERSION = '0.3.0';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -64,7 +64,8 @@ addEventListener('resize', () => ajuste(false));
 
 // ---- Doigts : un doigt trace (ou déplace la carte s'il part d'une case bloquée), deux doigts déplacent et zooment ----
 const doigts = new Map();
-let trace = null, geste = null, panSimple = false, bloque = false;
+let trace = null, geste = null, panSimple = false, bloque = false, mode = 'tapis', gomme = false;
+function efface(p) { const cc = celluleDe(p); if (m.tapis[L.cle(cc.x, cc.y)]) { L.enleverTapis(m, cc.x, cc.y); sale = true; Jeu.vibre(8); } }
 function pointDe(e) { const r = toile.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
 function celluleDe(p) { const c = cell(); return { x: Math.floor((p.x - ox) / c), y: Math.floor((p.y - oy) / c) }; }
 function geste2() {
@@ -76,9 +77,10 @@ toile.addEventListener('pointerdown', e => {
   const p = pointDe(e); doigts.set(e.pointerId, p);
   try { toile.setPointerCapture(e.pointerId); } catch (err) { /* pointeur déjà fini : sans importance */ }
   if (doigts.size === 1 && !bloque) {
+    if (mode === 'gomme' && e.button === 0) { gomme = true; efface(p); return; }
     const cc = celluleDe(p); trace = e.button > 0 ? null : L.debutTrace(m, cc.x, cc.y); panSimple = !trace;   // clic droit ou milieu : déplacer la carte
   } else if (doigts.size === 2) {
-    trace = null; panSimple = false; bloque = true;
+    trace = null; panSimple = false; bloque = true; gomme = false;
     const g = geste2(); geste = { z: z, wx: (g.mx - ox) / cell(), wy: (g.my - oy) / cell(), d: g.d };
   }
 });
@@ -90,6 +92,7 @@ toile.addEventListener('pointermove', e => {
     const g = geste2();
     z = Math.min(1.8, Math.max(.5, geste.z * g.d / geste.d));
     ox = g.mx - geste.wx * cell(); oy = g.my - geste.wy * cell(); bornes();
+  } else if (gomme) { efface(p);
   } else if (trace) {
     const evts = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     (evts.length ? evts : [e]).forEach(ev => { const cc = celluleDe(pointDe(ev)); L.deplacerTrace(m, trace, cc.x, cc.y); });
@@ -101,7 +104,7 @@ function leve(e) {
   doigts.delete(e.pointerId);
   if (trace && doigts.size === 0) { L.finTrace(m, trace); sale = true; }
   if (doigts.size < 2) geste = null;
-  if (doigts.size === 0) { trace = null; panSimple = false; bloque = false; }
+  if (doigts.size === 0) { trace = null; panSimple = false; bloque = false; gomme = false; }
 }
 // Souris : la molette zoome autour du curseur
 toile.addEventListener('wheel', e => {
@@ -268,12 +271,12 @@ function interface_() {
   if (txt !== derTexte) { $('texte').textContent = txt; derTexte = txt; }
   const prog = h.livre + ' / ' + h.total + ' planches';
   if (prog !== derProg) {
-    $('barre').firstElementChild.style.width = (100 * h.livre / h.total) + '%';
+    $('tube').querySelector('i').style.width = (74.5 * h.livre / h.total) + '%';
     $('cmd').textContent = 'Commande ' + (h.idx + 1); $('prog').textContent = prog; derProg = prog;
   }
   let aide = '';
   if (h.livreTotal === 0) {
-    if (!Object.keys(m.tapis).length) aide = 'Glisse ton doigt d\'une abatteuse jusqu\'à la scierie. Deux doigts : déplacer et zoomer.';
+    if (!Object.keys(m.tapis).length) aide = 'Glisse ton doigt d\'une abatteuse jusqu\'à la scierie. Deux doigts : déplacer et zoomer. Gomme : efface en glissant.';
     else if (m.stats.bois === 0) aide = 'Continue jusqu\'à la scierie : le tapis doit pointer vers elle.';
     else if (m.stats.planches === 0) aide = 'Le bois arrive. Les planches vont sortir.';
     else aide = 'Trace maintenant de la scierie jusqu\'au pont, vers le Hub.';
@@ -304,8 +307,12 @@ $('bt-vider').onclick = () => {
 $('bt-reg').onclick = () => $('reglages').classList.add('ouvert');
 $('bt-fermer').onclick = () => $('reglages').classList.remove('ouvert');
 $('bt-maj').onclick = () => MT.refresh();
-$('bt-centre').onclick = () => recentre();
-$('vers').textContent = 'v' + VERSION;
+$('radar').onclick = () => recentre();
+function choisit(nom) { mode = nom; $('bt-tapis').classList.toggle('actif', nom === 'tapis'); $('bt-gomme').classList.toggle('actif', nom === 'gomme'); }
+$('bt-tapis').onclick = () => choisit('tapis');
+$('bt-gomme').onclick = () => choisit('gomme');
+$('bt-construire').onclick = () => { $('aide').textContent = 'Bientôt : de quoi poser de nouveaux bâtiments.'; $('aide').hidden = false; derAide = 'x'; setTimeout(() => { derAide = ''; }, 2500); };
+$('vers').textContent = 'Version ' + VERSION;
 texteVib();
 // Après pwa.js : son zoom (mode « site pour ordinateur » de Brave) doit être posé avant qu'on mesure l'écran.
 function demarre() { ajuste(true); requestAnimationFrame(boucle); }
