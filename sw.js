@@ -1,5 +1,5 @@
 // Service worker d'Îlusine : réseau d'abord, cache en secours (modèle : Ref_coding/snippets/pwa/sw.js).
-const CACHE = 'ilusine-v8';
+const CACHE = 'ilusine-v9';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())

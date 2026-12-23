@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.4.1';
+const VERSION = '0.5.0';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -21,21 +21,51 @@ const IMG = {}; let chargees = 0;
 NOMS.forEach(n => { const i = new Image(); i.onload = () => chargees++; i.src = 'img/' + n + '.webp?v=' + VERSION; IMG[n] = i; });
 const pretes = () => chargees >= NOMS.length;
 
-// ---- Paroles du Hub ----
-const DEMANDES = ['Je commence petit : {n} planches, s\'il te plaît.', '{n} planches ! J\'ai pris de l\'appétit.', '{n} planches. Je suis difficile, tu sais.',
-  '{n} planches, et plus vite que ça !', '{n} planches. Tu me gâtes, je ne dis rien.'];
-const MERCIS = ['Miam. Merci !', 'Délicieux. Maintenant je vois plus gros.', 'Tu as la main verte. Enfin, la main à planches.', 'Encore, encore !', 'Je ne dirai jamais « j\'en ai assez ».'];
-const REFUS = ['Du bois brut ? Je ne suis pas un castor.', 'Bois non raboté refusé. Passe par la scierie !', 'Ça, c\'est un tronc. Moi je veux des planches.'];
-let parole = null, paroleJusqua = 0;
-function dit(t, s) { parole = t; paroleJusqua = performance.now() + s * 1000; }
+// ---- Le talkie : Gaspard (chantier : les commandes de planches) et Mireille (recherche : ce qu'on débloque) ----
+// Pour ajouter une réplique : une ligne dans la bonne liste. Humeurs : neutre, content, agace, surpris (une image par humeur dans img/).
+const PERSOS = { gaspard: { nom: 'Gaspard' }, mireille: { nom: 'Mireille' } };
+const DEMANDES = ['J\'ai besoin de {n} planches pour le chantier. Pas de blabla.', '{n} planches, c\'est pour hier.', 'Apporte-moi {n} planches, les ouvriers s\'impatientent.',
+  '{n} planches. Et pas des tordues.', '{n} planches : le chantier ne va pas se faire tout seul.'];
+const MERCIS = ['Bon travail. Le chantier avance.', 'Pas mal du tout. Je dirais presque merci.', 'Voilà du travail propre.', 'Les planches sont bonnes. Continue comme ça.', 'Ça, c\'est de la planche. On y croit.'];
+const REFUS = ['Des troncs ? Je ne construis pas avec des troncs !', 'Du bois brut, vraiment ? Passe par la scierie !', 'Mais c\'est un arbre, ça ! Je veux des planches.'];
+const NOUVEAU = ['Mes recherches avancent : on sait maintenant fabriquer ça !', 'Eurêka ! J\'ai fini le calcul. Tu peux construire :', 'Les plans sont prêts, enfin ! Nouveau :'];
+const file = [];                                           // paroles en attente : { qui, humeur, texte, duree }
+let parole = null, paroleJusqua = 0, texteVu = 0, paroleDepuis = 0;
+function dit(qui, humeur, texte, s) {
+  if (parole && parole.texte === texte || file.some(p => p.texte === texte)) return;
+  file.push({ qui, humeur, texte, duree: s });
+  if (file.length > 3) file.shift();
+}
 function demande() { return DEMANDES[m.hub.idx % DEMANDES.length].replace('{n}', m.hub.total); }
 function evenements() {
   m.events.splice(0).forEach(e => {
-    if (e.t === 'commande') { dit(MERCIS[e.idx % MERCIS.length], 3.5); Jeu.vibre([30, 40, 30]); sale = true; }
-    else if (e.t === 'debloque') { dit('Nouveau : ' + e.ids.map(i => L.CATALOGUE[i].nom).join(', ') + ' !', 5); majPalette(); }
-    else if (e.t === 'refus') dit(REFUS[Math.floor(Math.random() * REFUS.length)], 3);
+    if (e.t === 'commande') { dit('gaspard', 'content', MERCIS[e.idx % MERCIS.length], 3.5); Jeu.vibre([30, 40, 30]); sale = true; }
+    else if (e.t === 'debloque') {
+      dit('mireille', 'surpris', NOUVEAU[(m.hub.idx - 1) % NOUVEAU.length] + ' ' + e.ids.map(i => L.CATALOGUE[i].nom).join(', ') + '.', 5); majPalette();
+    } else if (e.t === 'refus') dit('gaspard', 'agace', REFUS[Math.floor(Math.random() * REFUS.length)], 3);
     else if (e.t === 'livre') sale = true;
   });
+}
+// Image de l'interlocuteur, effets d'écran (grésillement quand ça change, tremblement quand Gaspard râle) et texte qui s'écrit.
+['gaspard', 'mireille'].forEach(p => ['neutre', 'content', 'agace', 'surpris'].forEach(h => { new Image().src = 'img/' + p + '-' + h + '.webp?v=' + VERSION; }));
+function affiche(p, now) {
+  parole = p; paroleDepuis = now; texteVu = 0;
+  const por = $('portrait');
+  $('visage').src = 'img/' + p.qui + '-' + p.humeur + '.webp?v=' + VERSION;
+  $('nom').textContent = PERSOS[p.qui].nom;
+  por.classList.remove('gresille'); void por.offsetWidth; por.classList.add('gresille');
+  por.classList.toggle('tremble', p.humeur === 'agace');
+}
+function talkie(now) {
+  if (file.length && (!parole || !parole.duree || now > paroleJusqua)) {
+    const p = file.shift(); affiche(p, now); paroleJusqua = now + p.duree * 1000;
+  } else if (!parole || (parole.duree && now > paroleJusqua)) {
+    if (!parole || !parole.defaut) affiche({ qui: 'gaspard', humeur: 'neutre', texte: demande(), duree: 0, defaut: true }, now);
+  }
+  if (parole && parole.defaut) { const t = demande(); if (t !== parole.texte) { parole.texte = t; texteVu = 0; } }
+  if (parole && parole.humeur === 'agace' && now - paroleDepuis > 1400) $('portrait').classList.remove('tremble');
+  const n = Math.min(parole.texte.length, Math.floor((now - paroleDepuis) / 28));
+  if (n !== texteVu) { texteVu = n; $('texte').textContent = parole.texte.slice(0, n); }
 }
 
 // ---- Écran et caméra ----
@@ -320,13 +350,9 @@ function dessineBatiments(t, c) {
       ctx.save(); ctx.translate(cx, p.y + c * .15); ctx.rotate(-Math.PI / 2);
       ctx.drawImage(IMG.pont, -c * .85, -c * .45, c * 1.7, c * .9); ctx.restore();
     } else if (b.type === 'hub') {
-      const he = m.hub, s = w * 1.22;
+      const s = w * 1.22;
       ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(cx + 5, cy + h * .08, s * .42, s * .34, 0, 0, 7); ctx.fill();
       dessineBatiment(IMG.hub, cx, cy, s);
-      // la bouche s'ouvre quand il mange, grimace quand on lui donne du bois brut
-      const bx = cx, by = cy + s * .135;
-      if (he.mange > 0) { ctx.fillStyle = '#050308'; ctx.beginPath(); ctx.ellipse(bx, by, s * .1, s * .045 + Math.sin(t * 25) * 2, 0, 0, 7); ctx.fill(); }
-      else if (he.refus > 0) { ctx.strokeStyle = '#050308'; ctx.lineWidth = s * .03; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(bx, by + s * .06, s * .09, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }
     }
   });
 }
@@ -364,8 +390,7 @@ function dessine(t) {
 let derTexte = '', derProg = '', derAide = '';
 function interface_() {
   const h = m.hub, now = performance.now();
-  const txt = parole && now < paroleJusqua ? parole : demande();
-  if (txt !== derTexte) { $('texte').textContent = txt; derTexte = txt; }
+  talkie(now);
   const prog = h.livre + ' / ' + h.total + ' planches';
   if (prog !== derProg) {
     $('tube').querySelector('i').style.width = (74.5 * h.livre / h.total) + '%';
