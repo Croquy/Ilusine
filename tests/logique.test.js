@@ -3,6 +3,7 @@ const assert = require('node:assert');
 const L = require('../logique.js');
 
 // Monde avec la disposition de départ de la v0.2 (3 abatteuses en (2,5) (2,7) (2,9), scierie en (6,9)).
+L.reglerAimant(false);                      // les tests de mécanique tracent à la main, sans prolongement automatique
 function depart() { const m = L.creerMonde(); L.importer(m, { v: 1 }); return m; }
 
 function trace(m, pts) {
@@ -264,4 +265,46 @@ test('mode test : les quantités des commandes sont divisées par cinq', () => {
     assert.deepStrictEqual(L.commande(3).demande, { bloc: 4, planche: 4 });
   } finally { L.reglerEchelle(1); }
   assert.deepStrictEqual(L.commande(0).demande, { planche: 20 });
+});
+
+test('aimant : un tracé qui s\'arrête 1 à 3 cases avant la machine est prolongé jusqu\'à elle, dans les deux sens', () => {
+  L.reglerAimant(true);
+  try {
+    for (const envers of [false, true]) {
+      const m = depart();                                  // abatteuse (2..3, 9), scierie (6..8, 9..10)
+      trace(m, envers ? [[4, 9], [4, 9]].slice(0, 1).concat([[4, 9]]) : [[4, 9], [4, 9]]);
+      const n = depart();
+      trace(n, envers ? [[5, 9], [4, 9]] : [[4, 9], [5, 9]]);
+      assert.ok(n.tapis['5,9'] && n.tapis['4,9']);
+      const p = depart();
+      trace(p, envers ? [[4, 9], [4, 10]].slice(0, 2) : [[4, 9], [4, 10]]);   // part de l'abatteuse, tourne : l'aimant rejoint la scierie
+      for (let i = 0; i < 400 && p.stats.planches < 1; i++) L.maj(p, 0.05);
+      assert.ok(p.stats.bois >= 1, 'le bois arrive à la scierie');
+    }
+  } finally { L.reglerAimant(false); }
+});
+
+test('prolongement : un tracé neuf qui part du bout d\'une ligne (en ligne droite ou en angle, dans les deux sens) suit son sens', () => {
+  for (const envers of [false, true]) {
+    const m = L.creerMonde();                                        // monde vide : pas de machine pour donner le sens
+    trace(m, [[7, 8], [7, 7], [7, 6]]);                              // ligne établie qui monte, finit en (7,6)
+    trace(m, envers ? [[6, 4], [6, 5], [6, 6]] : [[6, 6], [6, 5], [6, 4]]);   // en angle, à gauche du bout
+    assert.strictEqual(m.tapis['7,6'].dir, 3, 'le dernier tapis tourne vers le nouveau');
+    for (const k of ['6,6', '6,5', '6,4']) assert.strictEqual(m.tapis[k].dir, 0, k + ' monte');
+    const n = L.creerMonde();
+    trace(n, [[7, 8], [7, 7]]);
+    trace(n, envers ? [[7, 5], [7, 6]] : [[7, 6], [7, 5]]);          // tout droit
+    for (const k of ['7,8', '7,7', '7,6', '7,5']) assert.strictEqual(n.tapis[k].dir, 0, k + ' monte');
+  }
+});
+
+test('raccord : un tracé neuf qui arrive sur le début d\'une ligne s\'y jette, droit ou en angle', () => {
+  for (const envers of [false, true]) {
+    const m = L.creerMonde();
+    trace(m, [[7, 6], [7, 7], [7, 8]]);                              // ligne établie qui descend, commence en (7,6)
+    trace(m, envers ? [[6, 6], [6, 5], [6, 4]] : [[6, 4], [6, 5], [6, 6]]);   // arrive à gauche du début
+    assert.strictEqual(m.tapis['6,6'].dir, 1, 'le dernier tapis tourne vers la ligne');
+    assert.strictEqual(m.tapis['6,5'].dir, 2); assert.strictEqual(m.tapis['6,4'].dir, 2);
+    assert.strictEqual(m.tapis['7,6'].dir, 2);
+  }
 });

@@ -287,7 +287,7 @@
   }
   function poserTapis(m, x, y, dir) {
     var t = m.tapis[cle(x, y)];
-    if (t) { if (!t.kind) { t.dir = dir; t.fixe = false; t.nrot = 0; } } else m.tapis[cle(x, y)] = { dir: dir, items: [], l: 0 };
+    if (t) { if (!t.kind) { t.dir = dir; t.fixe = false; t.nrot = 0; t.g = m.gen | 0; } } else m.tapis[cle(x, y)] = { dir: dir, items: [], l: 0, g: m.gen | 0 };
   }
   // Deux cases de tapis tracées à la suite sont « liées » : c'est ce qui dit quelles cases forment une même ligne (bit d = lien vers la direction d).
   function lier(m, x1, y1, x2, y2) {
@@ -373,6 +373,57 @@
     }
     return res;
   }
+  // Aucune machine pour donner le sens : on se règle sur la ligne déjà établie. Un tracé neuf qui part du bout d'une ligne la prolonge (le dernier
+  // tapis de la ligne tourne vers lui si besoin) ; un tracé neuf qui arrive sur le début d'une ligne (ou sur son flanc) se jette dedans.
+  function ancrer(m, ligne) {
+    var courant = m.gen | 0, nouveaux = {}, anciens = [];
+    ligne.forEach(function (st) {
+      var t = m.tapis[cle(st.x, st.y)];
+      if (t.kind) return;
+      if ((t.g | 0) === courant) nouveaux[cle(st.x, st.y)] = st; else anciens.push(st);
+    });
+    if (!anciens.length || !Object.keys(nouveaux).length) return;
+    var sorties = [], entrees = [];
+    anciens.forEach(function (st) {
+      var A = m.tapis[cle(st.x, st.y)], vs = reliees(m, st.x, st.y, st.axe);
+      var neufs = vs.filter(function (n) { return nouveaux[cle(n.x, n.y)]; });
+      if (!neufs.length) return;
+      var corps = vs.filter(function (n) { return !nouveaux[cle(n.x, n.y)]; });
+      var versCorps = corps.some(function (n) { return n.d === A.dir; });
+      (versCorps ? entrees : sorties).push({ x: st.x, y: st.y, neufs: neufs, A: A });
+    });
+    var fait = {};
+    var vers = function (t, d) { if (t && !t.fixe && !t.kind) t.dir = d; };
+    sorties.forEach(function (an) {
+      an.neufs.forEach(function (n0) {
+        if (fait[cle(n0.x, n0.y)]) return;
+        vers(an.A, n0.d);
+        var file = [{ x: n0.x, y: n0.y, axe: -1, d: n0.d }]; fait[cle(n0.x, n0.y)] = 1; var i = 0;
+        while (i < file.length) {
+          var c = file[i++], fils = 0;
+          reliees(m, c.x, c.y, -1).forEach(function (n) {
+            if (!nouveaux[cle(n.x, n.y)] || fait[cle(n.x, n.y)]) return;
+            fait[cle(n.x, n.y)] = 1; fils++; vers(m.tapis[cle(c.x, c.y)], n.d); file.push({ x: n.x, y: n.y, axe: -1, d: n.d });
+          });
+          if (!fils) vers(m.tapis[cle(c.x, c.y)], c.d);
+        }
+      });
+    });
+    entrees.forEach(function (an) {
+      an.neufs.forEach(function (n0) {
+        if (fait[cle(n0.x, n0.y)]) return;
+        vers(m.tapis[cle(n0.x, n0.y)], (n0.d + 2) % 4); fait[cle(n0.x, n0.y)] = 1;
+        var file = [{ x: n0.x, y: n0.y }], i = 0;
+        while (i < file.length) {
+          var c = file[i++];
+          reliees(m, c.x, c.y, -1).forEach(function (n) {
+            if (!nouveaux[cle(n.x, n.y)] || fait[cle(n.x, n.y)]) return;
+            fait[cle(n.x, n.y)] = 1; vers(m.tapis[cle(n.x, n.y)], (n.d + 2) % 4); file.push({ x: n.x, y: n.y });
+          });
+        }
+      });
+    });
+  }
   function orienter(m) {
     var vu = {}, k, p;
     for (k in m.tapis) {
@@ -409,7 +460,7 @@
           else if (plusHaut && !plusBas) sources.push(po);
           else if (!plusBas && !plusHaut) { if (!e.acc.length) sources.push(po); else if (!e.prod) puits.push(po); }
         });
-        if (!sources.length && !puits.length) continue;   // rien ne dit le sens : on garde celui du tracé
+        if (!sources.length && !puits.length) { ancrer(m, ligne); continue; }   // pas de machine : on se règle sur la ligne déjà établie
         var regle = function (x, y, d) { var t = m.tapis[cle(x, y)]; if (t && !t.fixe && !t.kind) t.dir = d; };
         // Parcours en largeur depuis les cases de départ. `passeNoeud` : on traverse jonctions et croisements (sinon on s'arrête devant).
         var parcours = function (departs, passeNoeud) {
@@ -451,6 +502,7 @@
   }
 
   function debutTrace(m, x, y) {
+    m.gen = (m.gen | 0) + 1;                       // numéro du tracé : les tapis d'un tracé plus ancien sont « établis »
     if (genre(m, x, y) === 'bloc' || genre(m, x, y) === null) return null;
     return { x: x, y: y, bouge: false, depart: genre(m, x, y), pile: [{ x: x, y: y, cree: false }] };
   }
@@ -482,10 +534,85 @@
     tr.x = nx; tr.y = ny;
     return true;
   }
+
+  // ---- Aimant : en fin de tracé, un bout de ligne qui s'arrête à quelques cases d'une machine (ou d'un autre bout de ligne) est prolongé ----
+  // On cherche le plus court chemin de cases libres (3 cases au plus) vers une machine qui va avec la ligne, et on le pose.
+  var PORTEE_AIMANT = 3, aimantActif = true;
+  function reglerAimant(b) { aimantActif = !!b; }
+  function machinesAutour(m, x, y) {
+    var r = [];
+    for (var d = 0; d < 4; d++) { var b = batAt(m, x + DIRS[d][0], y + DIRS[d][1]); if (b && ES[b.type] && r.indexOf(b) < 0) r.push(b); }
+    return r;
+  }
+  function vont(a, t) {   // la production de a convient à t, ou celle de t convient à a
+    var A = ES[a.type], T = ES[t.type];
+    return (A.prod && T.acc.indexOf(A.prod) >= 0) || (T.prod && A.acc.indexOf(T.prod) >= 0);
+  }
+  function aimanter(m, tr) {
+    if (!aimantActif) return;
+    var cases = tr.pile.filter(function (p) { return m.tapis[cle(p.x, p.y)]; });
+    if (cases.length < 1) return;
+    var attaches = [];
+    cases.forEach(function (p) { machinesAutour(m, p.x, p.y).forEach(function (b) { if (attaches.indexOf(b) < 0) attaches.push(b); }); });
+    var dans = {}; cases.forEach(function (p) { dans[cle(p.x, p.y)] = 1; });
+    // les deux bouts : (case, direction vers l'extérieur de la ligne)
+    var bouts = [];
+    var dernier = cases[cases.length - 1], premier = cases[0];
+    if (cases.length >= 2) {
+      var av = cases[cases.length - 2], ap = cases[1];
+      bouts.push({ p: dernier, d: dirDe(av.x, av.y, dernier.x, dernier.y) });
+      bouts.push({ p: premier, d: dirDe(ap.x, ap.y, premier.x, premier.y) >= 0 ? (dirDe(ap.x, ap.y, premier.x, premier.y)) : -1 });
+    } else bouts.push({ p: dernier, d: -1 });
+    bouts.forEach(function (bo) {
+      var X = bo.p, out = bo.d;
+      // déjà contre une machine qui va avec la ligne, ou contre une machine tout court : rien à faire
+      if (machinesAutour(m, X.x, X.y).length) return;
+      var file = [{ x: X.x, y: X.y, prof: 0, pere: null, d: -1 }], vu = {}, trouve = null, i = 0;
+      vu[cle(X.x, X.y)] = 1;
+      while (i < file.length && !trouve) {
+        var c = file[i++];
+        if (c.prof > 0) {
+          var ms = machinesAutour(m, c.x, c.y).filter(function (b) {
+            return attaches.length ? attaches.indexOf(b) < 0 && attaches.some(function (a) { return vont(a, b); }) : true;
+          });
+          if (ms.length) { trouve = c; break; }
+        }
+        if (c.prof >= PORTEE_AIMANT) continue;
+        var ordre = [0, 1, 2, 3];
+        if (out >= 0 && c.prof === 0) ordre = [out].concat(ordre.filter(function (e) { return e !== out; }));
+        for (var k = 0; k < 4; k++) {
+          var d = ordre[k], nx = c.x + DIRS[d][0], ny = c.y + DIRS[d][1];
+          if (vu[cle(nx, ny)] || genre(m, nx, ny) !== 'vide') continue;
+          vu[cle(nx, ny)] = 1; file.push({ x: nx, y: ny, prof: c.prof + 1, pere: c, d: d });
+        }
+      }
+      if (!trouve) return;
+      var chemin = []; for (var q = trouve; q.pere; q = q.pere) chemin.unshift(q);
+      var prec = X;
+      chemin.forEach(function (q) {
+        poserTapis(m, prec.x, prec.y, q.d); poserTapis(m, q.x, q.y, q.d);
+        lier(m, prec.x, prec.y, q.x, q.y); prec = q;
+      });
+    });
+  }
+
+  // Un tracé qui démarre ou finit contre le bout d'une ligne déjà établie en fait partie : on les relie, même en angle.
+  function lierExtremites(m, tr) {
+    var cases = tr.pile.filter(function (p) { return m.tapis[cle(p.x, p.y)]; });
+    if (!cases.length) return;
+    var dans = {}; cases.forEach(function (p) { dans[cle(p.x, p.y)] = 1; });
+    [cases[0], cases[cases.length - 1]].forEach(function (e) {
+      for (var d = 0; d < 4; d++) {
+        var nx = e.x + DIRS[d][0], ny = e.y + DIRS[d][1], n = m.tapis[cle(nx, ny)];
+        if (!n || dans[cle(nx, ny)] || (n.g | 0) === (m.gen | 0)) continue;
+        if (n.kind || nbLiens(n) <= 1) lier(m, e.x, e.y, nx, ny);
+      }
+    });
+  }
   // Lever le doigt : un simple toucher sur un tapis l'enlève.
   function finTrace(m, tr) {
     if (tr && !tr.bouge && tr.depart === 'tapis') enleverTapis(m, tr.x, tr.y);
-    else if (tr && tr.bouge) { joindre(m); orienter(m); }
+    else if (tr && tr.bouge) { aimanter(m, tr); lierExtremites(m, tr); joindre(m); orienter(m); }
   }
   // Va de la case du doigt à la nouvelle, une case à la fois (le doigt peut en sauter).
   function deplacerTrace(m, tr, cx, cy) {
@@ -536,7 +663,7 @@
   var L = {
     DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, commande: commande, reglerEchelle: reglerEchelle, OBJETS: OBJETS, maj: maj, genre: genre, batAt: batAt, cle: cle,
     debutTrace: debutTrace, pasTrace: pasTrace, deplacerTrace: deplacerTrace, finTrace: finTrace, enleverTapis: enleverTapis,
-    poserTapis: poserTapis, ES: ES, genreCase: genre, tournerTapis: tournerTapis, joindre: joindre, orienter: orienter, lier: lier, exporter: exporter, importer: importer, sorties: sorties,
+    poserTapis: poserTapis, ES: ES, genreCase: genre, tournerTapis: tournerTapis, reglerAimant: reglerAimant, joindre: joindre, orienter: orienter, lier: lier, exporter: exporter, importer: importer, sorties: sorties,
     CATALOGUE: CATALOGUE, dims: dims, disponible: disponible, peutConstruire: peutConstruire, construire: construire, ramassable: ramassable, retirer: retirer
   };
   if (typeof module !== 'undefined') module.exports = L;

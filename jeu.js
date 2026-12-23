@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.7.1';
+const VERSION = '0.7.2';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -86,7 +86,7 @@ function rendPanneau(garde) {
   $('cmd').textContent = 'Commande ' + (h.idx + 1);
   const pr = progres(h), vu = pr.reduce((a, p) => a + p.vu, 0), need = pr.reduce((a, p) => a + p.need, 0);
   $('prog').innerHTML = pr.map(p => p.nom + ' : ' + p.vu + ' / ' + p.need).join('<br>');
-  $('tube').querySelector('i').style.width = (74.5 * vu / need) + '%';
+  $('tube').querySelector('i').style.width = (100 * vu / need) + '%';
   liste.innerHTML = '';
   hist.slice(-30).forEach((x, i, tab) => {
     const d = document.createElement('div'); d.className = 'msg' + (i >= tab.length - nonLus ? ' neuf' : '');
@@ -587,6 +587,24 @@ function majPalette() {
   bTourner.hidden = !(piece && L.CATALOGUE[piece].tourne);
 }
 $('vers').textContent = 'Version ' + VERSION;
+// ---- Mise à jour automatique : on compare la version qui tourne avec celle du serveur, et on recharge (la partie est sauvée avant) ----
+$('vers-coin').textContent = 'v' + VERSION;
+const tentee = () => sessionStorage.getItem('ilusine.majTentee');
+async function verifieVersion() {
+  try {
+    const r = await fetch('jeu.js?c=' + Date.now(), { cache: 'no-store' }), t = await r.text();
+    const v = (t.match(/const VERSION = '([^']+)'/) || [])[1];
+    if (!v || v === VERSION) return;
+    if (doigts.size) return;                                   // pas en plein geste : on réessaiera
+    if (tentee() === v) { $('vers-coin').textContent = 'v' + VERSION + ' : v' + v + ' dispo, touche ici'; $('vers-coin').classList.add('dispo'); return; }
+    sessionStorage.setItem('ilusine.majTentee', v);
+    $('vers-coin').textContent = 'mise à jour vers v' + v + '...'; $('vers-coin').classList.add('dispo');
+    setTimeout(() => MT.refresh(), 900);
+  } catch (e) { /* hors ligne : tant pis */ }
+}
+$('vers-coin').onclick = () => MT.refresh();
+setTimeout(verifieVersion, 1500); setInterval(verifieVersion, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) verifieVersion(); });
 texteVib(); texteTest(); majPalette();
 // Après pwa.js : son zoom (mode « site pour ordinateur » de Brave) doit être posé avant qu'on mesure l'écran.
 function demarre() { ajuste(true); requestAnimationFrame(boucle); }
