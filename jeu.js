@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.2.0';
+const VERSION = '0.2.1';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -49,7 +49,10 @@ function bornes() {
 }
 function recentre() { z = .85; ox = W / 2 - 5.3 * cell(); oy = 6; bornes(); }
 function ajuste(premier) {
-  $('app').style.height = Jeu.hauteurUtile() + 'px';
+  // Sur ordinateur : on force un format de téléphone au centre de la fenêtre, pour tester comme sur le S23 (hauteur x 0,52).
+  const hauteur = Jeu.hauteurUtile(), largeur = Jeu.largeurUtile();
+  $('app').style.height = hauteur + 'px';
+  $('app').style.width = largeur > 700 ? Math.round(Math.min(largeur, hauteur * .52)) + 'px' : '';
   W = toile.clientWidth; H = toile.clientHeight;
   const n = Jeu.nettete(3, 1.75);
   toile.width = Math.round(W * n); toile.height = Math.round(H * n);
@@ -72,7 +75,7 @@ toile.addEventListener('pointerdown', e => {
   const p = pointDe(e); doigts.set(e.pointerId, p);
   try { toile.setPointerCapture(e.pointerId); } catch (err) { /* pointeur déjà fini : sans importance */ }
   if (doigts.size === 1 && !bloque) {
-    const cc = celluleDe(p); trace = L.debutTrace(m, cc.x, cc.y); panSimple = !trace;
+    const cc = celluleDe(p); trace = e.button > 0 ? null : L.debutTrace(m, cc.x, cc.y); panSimple = !trace;   // clic droit ou milieu : déplacer la carte
   } else if (doigts.size === 2) {
     trace = null; panSimple = false; bloque = true;
     const g = geste2(); geste = { z: z, wx: (g.mx - ox) / cell(), wy: (g.my - oy) / cell(), d: g.d };
@@ -99,36 +102,77 @@ function leve(e) {
   if (doigts.size < 2) geste = null;
   if (doigts.size === 0) { trace = null; panSimple = false; bloque = false; }
 }
+// Souris : la molette zoome autour du curseur
+toile.addEventListener('wheel', e => {
+  e.preventDefault();
+  const p = pointDe(e), wx = (p.x - ox) / cell(), wy = (p.y - oy) / cell();
+  z = Math.min(1.8, Math.max(.5, z * Math.exp(-e.deltaY * .0015)));
+  ox = p.x - wx * cell(); oy = p.y - wy * cell(); bornes();
+}, { passive: false });
 toile.addEventListener('pointerup', leve);
 toile.addEventListener('pointercancel', leve);
 toile.addEventListener('contextmenu', e => e.preventDefault());
 
 // ---- Dessin ----
 const ANGLE = d => (d - 1) * Math.PI / 2;     // les sprites de tapis vont vers la droite
+const PAS = .25;                              // écart des rayures de la bande, en cases
+
+// Forme d'un tapis : droit, début (rien ne l'alimente) ou virage. `tourne` : +1 virage à droite, -1 à gauche.
+function forme(x, y, b) {
+  let ent = -1;
+  for (let d = 0; d < 4; d++) {
+    const v = m.tapis[L.cle(x - D[d][0], y - D[d][1])];
+    if (v && v.dir === d) { if (ent < 0 || d === b.dir) ent = d; }
+  }
+  if (ent < 0) return { type: 'debut', ent: b.dir };
+  if (ent === b.dir || (ent + 2) % 4 === b.dir) return { type: 'droit', ent: b.dir };
+  return { type: 'virage', ent, tourne: (b.dir - ent + 4) % 4 === 1 ? 1 : -1 };
+}
+
+// Le virage est fabriqué à partir de l'image du tapis droit, courbée en tranches : les bords tombent donc exactement
+// sur ceux des tapis droits voisins. Dessiné une fois pour un virage à droite (entrée à gauche, sortie en bas) ;
+// les autres sont ce dessin tourné ou retourné. Repère : unité = 1 case, origine au centre de la case.
+const P = 256, DEMI = .45, R0 = .5;           // taille du dessin, demi-largeur de la bande, rayon de l'axe
+let virageImg = null;
+function virage() {
+  if (virageImg) return virageImg;
+  const src = IMG['tapis-droit'], cv = document.createElement('canvas'); cv.width = cv.height = P;
+  const g = cv.getContext('2d'), N = 48, iw = src.naturalWidth, ih = src.naturalHeight;
+  g.translate(P / 2, P / 2); g.scale(P, P); g.translate(-.5, .5);            // centre de l'arc = coin bas-gauche de la case
+  for (let i = 0; i < N; i++) {
+    const t0 = i / N, th = -Math.PI / 2 + (t0 + .5 / N) * Math.PI / 2, dw = R0 * Math.PI / 2 / N * 1.25;
+    g.save(); g.rotate(th); g.transform(0, 1, -1, 0, 0, 0);
+    g.drawImage(src, Math.floor(t0 * iw), 0, Math.ceil(iw / N) + 1, ih, -dw / 2, -(R0 + DEMI), dw, 2 * DEMI);
+    g.restore();
+  }
+  return virageImg = cv;
+}
+
 function dessineTapis(t, c) {
-  const phase = (t * L.VITESSE * .5) % 1;
+  const decal = (t * L.VITESSE) % PAS;
   for (const k in m.tapis) {
     const [x, y] = k.split(',').map(Number), b = m.tapis[k];
     if ((x + 1) * c + ox < 0 || x * c + ox > W || (y + 1) * c + oy < 0 || y * c + oy > H) continue;
-    // d'où vient le bois ? un tapis voisin qui pointe vers nous
-    let entrant = -1;
-    for (let d = 0; d < 4; d++) {
-      const v = m.tapis[L.cle(x - D[d][0], y - D[d][1])];
-      if (v && v.dir === d) { if (entrant < 0 || d === b.dir) entrant = d; }
-    }
-    ctx.save(); ctx.translate(ox + (x + .5) * c, oy + (y + .5) * c);
-    if (entrant >= 0 && entrant !== b.dir && (entrant + 2) % 4 !== b.dir) {
-      // virage : le sprite relie le bas et la droite ; on le tourne pour relier le côté d'entrée et le côté de sortie
-      const a = (entrant + 2) % 4, s = (b.dir === (a + 1) % 4) ? a : b.dir;
-      ctx.rotate(((s - 1 + 4) % 4) * Math.PI / 2);
-      ctx.drawImage(IMG['tapis-virage'], -c / 2, -c / 2, c, c);
+    const f = forme(x, y, b);
+    ctx.save(); ctx.translate(ox + (x + .5) * c, oy + (y + .5) * c); ctx.rotate(ANGLE(f.ent));
+    if (f.type === 'virage') {
+      ctx.scale(f.tourne, 1);                                // le virage à gauche est le miroir du virage à droite
+      ctx.scale(1, f.tourne);
+      ctx.drawImage(virage(), -c / 2, -c / 2, c, c);
+      ctx.save(); ctx.translate(-c / 2, c / 2); ctx.fillStyle = 'rgba(255,255,255,.10)';   // rayures qui défilent dans la courbe
+      for (let i = -1; i < 4; i++) {
+        const th = -Math.PI / 2 + (i * PAS + decal) / R0;
+        if (th < -Math.PI / 2 - .01 || th > .01) continue;
+        ctx.save(); ctx.rotate(th); ctx.fillRect((R0 - DEMI * .7) * c, -c * .015, DEMI * 1.4 * c, c * .03); ctx.restore();
+      }
+      ctx.restore();
     } else {
-      ctx.rotate(ANGLE(b.dir) + (entrant < 0 ? Math.PI : 0));
-      ctx.drawImage(IMG[entrant < 0 ? 'tapis-debut' : 'tapis-droit'], -c * .52, -c * .45, c * 1.04, c * .9);
-      if (entrant >= 0) {                                  // la bande défile
+      if (f.type === 'debut') ctx.rotate(Math.PI);
+      ctx.drawImage(IMG[f.type === 'debut' ? 'tapis-debut' : 'tapis-droit'], -c * .52, -c * .45, c * 1.04, c * .9);
+      if (f.type === 'droit') {
         ctx.beginPath(); ctx.rect(-c * .46, -c * .3, c * .92, c * .6); ctx.clip();
         ctx.fillStyle = 'rgba(255,255,255,.10)';
-        for (let i = -1; i < 7; i++) ctx.fillRect(-c * .5 + ((i + phase) / 6) * c * 1.1, -c * .3, Math.max(1, c * .03), c * .6);
+        for (let i = -3; i < 5; i++) ctx.fillRect((i * PAS + decal) * c, -c * .3, Math.max(1.5, c * .03), c * .6);
       }
     }
     ctx.restore();
@@ -137,14 +181,26 @@ function dessineTapis(t, c) {
 function dessineObjets(c) {
   for (const k in m.tapis) {
     const [x, y] = k.split(',').map(Number), b = m.tapis[k];
-    b.items.forEach(it => {
-      const de = D[it.de], v = D[b.dir];
-      const cx = x + .5 + (it.t < .5 ? de[0] * (it.t - .5) : v[0] * (it.t - .5));
-      const cy = y + .5 + (it.t < .5 ? de[1] * (it.t - .5) : v[1] * (it.t - .5));
-      const px = ox + cx * c, py = oy + cy * c;
-      const img = it.type === 'bois' ? IMG['rondin-' + (1 + (Math.floor(it.t * 7 + x + y) % 3 + 3) % 3)] : IMG['planche-' + (1 + ((x * 3 + y) % 3 + 3) % 3)];
-      const long = c * (it.type === 'bois' ? .6 : .55), haut = long * img.naturalHeight / img.naturalWidth;
-      ctx.save(); ctx.translate(px, py); ctx.rotate(ANGLE(b.dir) * (D[b.dir][1] ? 1 : 0) + (D[b.dir][1] ? 0 : 0));
+    if (!b.items.length) continue;
+    const f = forme(x, y, b);
+    b.items.forEach((it, n) => {
+      const bois = it.type === 'bois';
+      const img = bois ? IMG['rondin-' + (1 + (it.id % 3))] : IMG['planche-' + (1 + (it.id % 3))];
+      const long = c * (bois ? .45 : .42), haut = long * img.naturalHeight / img.naturalWidth;
+      let px, py, ang;
+      if (f.type === 'virage') {                                // suit la courbe
+        const th = -Math.PI / 2 + it.t * Math.PI / 2;
+        let lx = -.5 + R0 * Math.cos(th), ly = .5 + R0 * Math.sin(th), a = th + Math.PI / 2;
+        if (f.tourne < 0) { ly = -ly; a = -a; }
+        const r = ANGLE(f.ent), co = Math.cos(r), si = Math.sin(r);
+        px = ox + (x + .5 + lx * co - ly * si) * c; py = oy + (y + .5 + lx * si + ly * co) * c; ang = a + r;
+      } else {
+        const de = D[it.de], v = D[b.dir];
+        const cx = x + .5 + (it.t < .5 ? de[0] * (it.t - .5) : v[0] * (it.t - .5));
+        const cy = y + .5 + (it.t < .5 ? de[1] * (it.t - .5) : v[1] * (it.t - .5));
+        px = ox + cx * c; py = oy + cy * c; ang = (b.dir === 0 || b.dir === 2) ? ANGLE(b.dir) : 0;
+      }
+      ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
       ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(1.5, haut * .55, long * .5, haut * .55, 0, 0, 7); ctx.fill();
       ctx.drawImage(img, -long / 2, -haut / 2, long, haut);
       ctx.restore();
@@ -184,12 +240,8 @@ function dessineBatiments(t, c) {
       dessineBatiment(IMG.hub, cx, cy, s);
       // la bouche s'ouvre quand il mange, grimace quand on lui donne du bois brut
       const bx = cx, by = cy + s * .135;
-      if (he.mange > 0) { ctx.fillStyle = '#050308'; ctx.beginPath(); ctx.ellipse(bx, by, s * .1, s * .045 + Math.sin(t * 25) * 2, 0, 0, 7); ctx.fill(); ctx.strokeStyle = 'rgba(255,121,198,.8)'; ctx.lineWidth = 2; ctx.stroke(); }
+      if (he.mange > 0) { ctx.fillStyle = '#050308'; ctx.beginPath(); ctx.ellipse(bx, by, s * .1, s * .045 + Math.sin(t * 25) * 2, 0, 0, 7); ctx.fill(); }
       else if (he.refus > 0) { ctx.strokeStyle = '#050308'; ctx.lineWidth = s * .03; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(bx, by + s * .06, s * .09, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke(); }
-      if (he.mange > 0 || he.refus > 0) {                    // voyants roses
-        ctx.strokeStyle = 'rgba(255,121,198,' + (he.refus > 0 ? .5 + .4 * Math.sin(t * 20) : .8) + ')'; ctx.lineWidth = 3;
-        ctx.beginPath(); ctx.arc(cx, cy, s * .36, 0, 7); ctx.stroke();
-      }
     }
   });
 }

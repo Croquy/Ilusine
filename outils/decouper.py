@@ -44,9 +44,13 @@ for k, (i, sl, aire) in enumerate(ordre):
     print(k, nom, 'bbox x%d y%d %dx%d' % (sl[1].start, sl[0].start, sl[1].stop - sl[1].start, sl[0].stop - sl[0].start))
     if nom == '-': continue
     m = ndi.binary_fill_holes(lab == i)
-    m = ndi.binary_erosion(m, iterations=1)
-    alpha = Image.fromarray((m * 255).astype('uint8')).filter(ImageFilter.GaussianBlur(0.8))
-    rgba = im.convert('RGBA'); rgba.putalpha(alpha)
+    # Bord propre : le contour garde la couleur de l'intérieur (pas de liseré blanc du fond), le masque est rogné de 2 px.
+    coeur = ndi.binary_erosion(m, iterations=5)
+    masque = ndi.binary_erosion(m, iterations=2)
+    idx = ndi.distance_transform_edt(~coeur, return_distances=False, return_indices=True)
+    rgb = a[idx[0], idx[1]]
+    alpha = Image.fromarray((masque * 255).astype('uint8')).filter(ImageFilter.GaussianBlur(0.8))
+    rgba = Image.fromarray(rgb).convert('RGBA'); rgba.putalpha(alpha)
     c = rgba.crop((sl[1].start, sl[0].start, sl[1].stop, sl[0].stop))
     c = c.crop(c.getchannel('A').getbbox())
     f = taille / max(c.size)
