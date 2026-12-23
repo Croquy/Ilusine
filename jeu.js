@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -16,35 +16,38 @@ const reg = Jeu.reglagesSonVibration('ilusine');
 // ---- Images ----
 const MACHINE_BOIS = 'abatteuse-verte';   // l'engin qui coupe le bois : 'abatteuse-verte' ou 'abatteuse-jaune' (choix d'Élise à confirmer)
 const NOMS = ['ile', 'tapis-droit', 'tapis-virage', 'tapis-debut', 'rondin-1', 'rondin-2', 'rondin-3', 'planche-1', 'planche-2', 'planche-3',
-  'abatteuse-verte', 'abatteuse-jaune', 'scierie', 'hub', 'pont', 'repartiteur', 'croisement'];
+  'abatteuse-verte', 'abatteuse-jaune', 'scierie', 'hub', 'pont', 'repartiteur', 'croisement', 'excavatrice', 'concasseur', 'calcaire', 'bloc', 'gisement-calcaire'];
 const IMG = {}; let chargees = 0;
 NOMS.forEach(n => { const i = new Image(); i.onload = () => chargees++; i.src = 'img/' + n + '.webp?v=' + VERSION; IMG[n] = i; });
 const pretes = () => chargees >= NOMS.length;
 
-// ---- Le talkie : Gaspard (chantier : les commandes de planches) et Mireille (recherche : ce qu'on débloque) ----
+// ---- Personnages : Gaspard (chantier) et Mireille (recherche) ----
 // Pour ajouter une réplique : une ligne dans la bonne liste. Humeurs : neutre, content, agace, surpris (une image par humeur dans img/).
 const PERSOS = { gaspard: { nom: 'Gaspard' }, mireille: { nom: 'Mireille' } };
-const DEMANDES = ['J\'ai besoin de {n} planches pour le chantier. Pas de blabla.', '{n} planches, c\'est pour hier.', 'Apporte-moi {n} planches, les ouvriers s\'impatientent.',
-  '{n} planches. Et pas des tordues.', '{n} planches : le chantier ne va pas se faire tout seul.'];
-const MERCIS = ['Bon travail. Le chantier avance.', 'Pas mal du tout. Je dirais presque merci.', 'Voilà du travail propre.', 'Les planches sont bonnes. Continue comme ça.', 'Ça, c\'est de la planche. On y croit.'];
+// Ce que dit le demandeur quand une commande s'ouvre (même numéro que COMMANDES dans logique.js). Après la dernière : DEMANDES_SUITE.
+const ORDRES = [
+  'Il me faut 20 planches pour lancer le chantier. Pas de blabla.',
+  'Je peux te dessiner une pelleteuse, contre 30 planches.',
+  'Apporte-moi 20 calcaire : il me faut des échantillons pour concevoir un concasseur.',
+  'Avec 20 blocs et 20 planches, je te prépare des jonctions : de quoi réunir ou partager tes tapis.',
+  '40 blocs, et je te montre comment croiser deux lignes sans les mélanger.',
+  '60 planches et 40 blocs : on lance le pont vers le Volcan !'];
+const DEMANDES_SUITE = ['Le chantier continue : {x}.', 'Encore {x}, et plus vite que ça !', '{x}. Les ouvriers s\'impatientent.'];
+const MERCIS = { gaspard: ['Bon travail. Le chantier avance.', 'Pas mal du tout. Je dirais presque merci.', 'Voilà du travail propre.', 'Ça, c\'est de la planche. On y croit.'],
+  mireille: ['Parfait, c\'est exactement ce qu\'il me fallait !', 'Merci ! Je retourne à mes calculs.', 'Excellent. J\'ai déjà une idée.'] };
 const REFUS = ['Des troncs ? Je ne construis pas avec des troncs !', 'Du bois brut, vraiment ? Passe par la scierie !', 'Mais c\'est un arbre, ça ! Je veux des planches.'];
 const NOUVEAU = ['Mes recherches avancent : on sait maintenant fabriquer ça !', 'Eurêka ! J\'ai fini le calcul. Tu peux construire :', 'Les plans sont prêts, enfin ! Nouveau :'];
-const file = [];                                           // paroles en attente : { qui, humeur, texte, duree }
-let parole = null, paroleJusqua = 0, texteVu = 0, paroleDepuis = 0;
-function dit(qui, humeur, texte, s) {
-  if (parole && parole.texte === texte || file.some(p => p.texte === texte)) return;
-  file.push({ qui, humeur, texte, duree: s });
-  if (file.length > 3) file.shift();
+const NOM_OBJET = { planche: 'planches', calcaire: 'calcaire', bloc: 'blocs' };
+// Où en est la commande en cours : une ligne par objet demandé, avec ce qui est déjà au stock du Hub.
+function progres(h) {
+  const need = L.commande(h.idx).demande;
+  return Object.keys(need).map(k => ({ k, nom: NOM_OBJET[k], vu: Math.min(h.stock[k] || 0, need[k]), need: need[k] }));
 }
-function demande() { return DEMANDES[m.hub.idx % DEMANDES.length].replace('{n}', m.hub.total); }
-function evenements() {
-  m.events.splice(0).forEach(e => {
-    if (e.t === 'commande') { dit('gaspard', 'content', MERCIS[e.idx % MERCIS.length], 3.5); Jeu.vibre([30, 40, 30]); sale = true; }
-    else if (e.t === 'debloque') {
-      dit('mireille', 'surpris', NOUVEAU[(m.hub.idx - 1) % NOUVEAU.length] + ' ' + e.ids.map(i => L.CATALOGUE[i].nom).join(', ') + '.', 5); majPalette();
-    } else if (e.t === 'refus') dit('gaspard', 'agace', REFUS[Math.floor(Math.random() * REFUS.length)], 3);
-    else if (e.t === 'livre') sale = true;
-  });
+function demande() {
+  const h = m.hub, c = L.commande(h.idx);
+  if (ORDRES[h.idx]) return ORDRES[h.idx];
+  const x = progres(h).map(p => p.need + ' ' + p.nom).join(' et ');
+  return DEMANDES_SUITE[h.idx % DEMANDES_SUITE.length].replace('{x}', x);
 }
 // ---- Messages : historique façon SMS, popup à chaque nouveau message, pastille « non lus » ----
 const CLE_MSG = 'ilusine.messages';
@@ -62,24 +65,26 @@ function dit(qui, humeur, texte) {
   if (panneauOuvert) { rendPanneau(true); } else { nonLus++; popups.push(msg); if (popups.length > 3) popups.shift(); }
   derRappel = '';
 }
-function demande() { return DEMANDES[m.hub.idx % DEMANDES.length].replace('{n}', m.hub.total); }
 function evenements() {
+  let nouvelle = false;
   m.events.splice(0).forEach(e => {
     if (e.t === 'commande') {
-      dit('gaspard', 'content', MERCIS[e.idx % MERCIS.length]); Jeu.vibre([30, 40, 30]); sale = true;
-      dit('gaspard', 'neutre', demande());
+      const qui = L.commande(e.idx).qui, liste = MERCIS[qui];
+      dit(qui, 'content', liste[e.idx % liste.length]); Jeu.vibre([30, 40, 30]); sale = true; nouvelle = true;
     } else if (e.t === 'debloque') {
       dit('mireille', 'surpris', NOUVEAU[(m.hub.idx - 1) % NOUVEAU.length] + ' ' + e.ids.map(i => L.CATALOGUE[i].nom).join(', ') + '.'); majPalette();
     } else if (e.t === 'refus') dit('gaspard', 'agace', REFUS[Math.floor(Math.random() * REFUS.length)]);
     else if (e.t === 'livre') sale = true;
   });
+  if (nouvelle) dit(L.commande(m.hub.idx).qui, 'neutre', demande());
 }
-if (!hist.length) hist.push({ qui: 'gaspard', humeur: 'neutre', texte: demande(), t: Date.now() }), nonLus = 1;
+if (!hist.length) hist.push({ qui: L.commande(m.hub.idx).qui, humeur: 'neutre', texte: demande(), t: Date.now() }), nonLus = 1;
 function rendPanneau(garde) {
   const liste = $('pan-liste'), h = m.hub;
   $('cmd').textContent = 'Commande ' + (h.idx + 1);
-  $('prog').textContent = h.livre + ' / ' + h.total + ' planches';
-  $('tube').querySelector('i').style.width = (74.5 * h.livre / h.total) + '%';
+  const pr = progres(h), vu = pr.reduce((a, p) => a + p.vu, 0), need = pr.reduce((a, p) => a + p.need, 0);
+  $('prog').innerHTML = pr.map(p => p.nom + ' : ' + p.vu + ' / ' + p.need).join('<br>');
+  $('tube').querySelector('i').style.width = (74.5 * vu / need) + '%';
   liste.innerHTML = '';
   hist.slice(-30).forEach((x, i, tab) => {
     const d = document.createElement('div'); d.className = 'msg' + (i >= tab.length - nonLus ? ' neuf' : '');
@@ -109,11 +114,11 @@ function talkie(now) {
     pop.classList.remove('tremble'); void pop.offsetWidth; pop.classList.toggle('tremble', x.humeur === 'agace');
   }
   const h = m.hub, dernier = hist[hist.length - 1] || { qui: 'gaspard', humeur: 'neutre' };
-  const r = h.livre + '/' + h.total + '|' + nonLus + '|' + dernier.qui + dernier.humeur + '|' + panneauOuvert;
+  const pr = progres(h), r = pr.map(p => p.vu).join('/') + '|' + h.idx + '|' + nonLus + '|' + dernier.qui + dernier.humeur + '|' + panneauOuvert;
   if (r !== derRappel) {
     derRappel = r;
-    $('rap-texte').textContent = 'Planches ' + h.livre + '/' + h.total;
-    $('rap-barre').firstChild.style.width = (100 * h.livre / h.total) + '%';
+    $('rap-texte').textContent = pr.map(p => p.nom[0].toUpperCase() + p.nom.slice(1) + ' ' + p.vu + '/' + p.need).join(' · ');
+    $('rap-barre').firstChild.style.width = (100 * pr.reduce((a, p) => a + p.vu, 0) / pr.reduce((a, p) => a + p.need, 0)) + '%';
     $('rap-visage').src = visage(dernier.qui, dernier.humeur);
     $('pastille').hidden = !nonLus; $('pastille').textContent = nonLus;
     if (panneauOuvert) rendPanneau(true);
@@ -335,9 +340,9 @@ function dessineTapis(t, c) {
   }
 }
 function dessineItem(it, px, py, ang, c) {
-  const bois = it.type === 'bois';
-  const img = bois ? IMG['rondin-' + (1 + (it.id % 3))] : IMG['planche-' + (1 + (it.id % 3))];
-  const long = c * (bois ? .45 : .42), haut = long * img.naturalHeight / img.naturalWidth;
+  const bois = it.type === 'bois', brut = it.type === 'calcaire', bloc = it.type === 'bloc';
+  const img = bois ? IMG['rondin-' + (1 + (it.id % 3))] : brut ? IMG.calcaire : bloc ? IMG.bloc : IMG['planche-' + (1 + (it.id % 3))];
+  const long = c * (bois ? .45 : brut ? .34 : bloc ? .3 : .42), haut = long * img.naturalHeight / img.naturalWidth;
   ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(1.5, haut * .55, long * .5, haut * .55, 0, 0, 7); ctx.fill();
   ctx.drawImage(img, -long / 2, -haut / 2, long, haut);
@@ -379,17 +384,22 @@ function dessineBatiment(img, cx, cy, largeur) {
   ctx.drawImage(img, cx - largeur / 2, cy - h / 2, largeur, h);
   return h;
 }
+// Le gisement de calcaire (2 x 2 cases) : un décor sur lequel on ne pose rien, mais contre lequel se pose la pelleteuse.
+function dessineGisements(c) {
+  if (!IMG['gisement-calcaire'].complete) return;
+  ctx.drawImage(IMG['gisement-calcaire'], ox + 8 * c - c * .08, oy + 5 * c - c * .08, c * 2.16, c * 2.16);
+}
 function dessineBatiments(t, c) {
   m.bat.forEach(b => {
     const p = { x: ox + b.x * c, y: oy + b.y * c }, w = b.w * c, h = b.h * c;
     if (p.x > W || p.y > H || p.x + w < 0 || p.y + h < 0) return;
     const cx = p.x + w / 2, cy = p.y + h / 2;
-    if (b.type === 'bucheron') {
-      const tremble = b.t > 1.9 ? Math.sin(t * 60) * .8 : 0;
+    if (b.type === 'bucheron' || b.type === 'pelleteuse') {
+      const tremble = b.t > (b.type === 'bucheron' ? 1.9 : 3.3) ? Math.sin(t * 60) * .8 : 0;
       ctx.save(); ctx.translate(cx, cy); ctx.rotate((b.rot || 0) * Math.PI / 2);
       const L2 = (b.rot & 1 ? h : w) * 1.0;
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(4, c * .34, L2 * .42, c * .16, 0, 0, 7); ctx.fill();
-      dessineBatiment(IMG[MACHINE_BOIS], tremble, 0, L2);
+      dessineBatiment(IMG[b.type === 'bucheron' ? MACHINE_BOIS : 'excavatrice'], tremble, 0, L2);
       ctx.restore();
     } else if (b.type === 'scierie') {
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 5, p.y + h * .98, w * .5, h * .14, 0, 0, 7); ctx.fill();
@@ -401,6 +411,11 @@ function dessineBatiments(t, c) {
         }
       }
       for (let i = 0; i < 4; i++) { ctx.fillStyle = i < b.stock ? '#c98f5a' : 'rgba(255,255,255,.18)'; ctx.fillRect(p.x + w * .12 + i * c * .2, p.y + h + c * .06, c * .15, c * .06); }
+    } else if (b.type === 'concasseur') {
+      const img = IMG.concasseur, lg = Math.min(w, h * img.naturalWidth / img.naturalHeight), vib = b.actif ? Math.sin(t * 50) * .9 : 0;
+      ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 4, p.y + h * .96, w * .46, h * .1, 0, 0, 7); ctx.fill();
+      dessineBatiment(img, cx + vib, cy, lg);
+      for (let i = 0; i < 4; i++) { ctx.fillStyle = i < b.stock ? '#d0d0c8' : 'rgba(255,255,255,.18)'; ctx.fillRect(p.x + w * .12 + i * c * .2, p.y + h + c * .06, c * .15, c * .06); }
     } else if (b.type === 'pont') {
       ctx.save(); ctx.translate(cx, p.y + c * .15); ctx.rotate(-Math.PI / 2);
       ctx.drawImage(IMG.pont, -c * .85, -c * .45, c * 1.7, c * .9); ctx.restore();
@@ -461,9 +476,9 @@ function dessineFantome(c) {
   const d = L.dims(piece, rotC), x = ox + fantome.x * c, y = oy + fantome.y * c, w = d[0] * c, h = d[1] * c;
   const cat = L.CATALOGUE[piece], img = IMG[cat.sprite], ok = fantome.ok;
   ctx.save(); ctx.globalAlpha = .65;
-  if (piece === 'bucheron' || piece === 'scierie') {
-    ctx.translate(x + w / 2, y + h / 2); ctx.rotate(piece === 'bucheron' ? rotC * Math.PI / 2 : 0);
-    const L2 = piece === 'bucheron' ? (rotC & 1 ? h : w) * 1.12 : w * 1.12, hh = L2 * img.naturalHeight / img.naturalWidth;
+  if (cat.w > 1 || cat.h > 1) {
+    ctx.translate(x + w / 2, y + h / 2); ctx.rotate(cat.tourne ? rotC * Math.PI / 2 : 0);
+    const asp = img.naturalWidth / img.naturalHeight, L2 = cat.tourne ? (rotC & 1 ? h : w) : Math.min(w, h * asp), hh = L2 / asp;
     ctx.drawImage(img, -L2 / 2, -hh / 2, L2, hh);
   } else ctx.drawImage(img, x + c * .05, y + c * .05, c * .9, c * .9);
   ctx.restore();
@@ -478,7 +493,7 @@ function dessine(t) {
   ctx.fillStyle = '#0b0a10'; ctx.fillRect(0, 0, W, H);
   if (!pretes()) { ctx.fillStyle = '#c9c2e0'; ctx.font = '700 14px Quicksand, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Chargement…', W / 2, H / 2); return; }
   ctx.drawImage(IMG.ile, ox, oy, m.w * c, m.h * c);
-  dessineTapis(t, c); dessineObjets(c); dessineBatiments(t, c); dessinePorts(t, c); dessineVerrous(c);
+  dessineGisements(c); dessineTapis(t, c); dessineObjets(c); dessineBatiments(t, c); dessinePorts(t, c); dessineVerrous(c);
   if (fantome && piece) dessineFantome(c);
   if (trace) {                                               // case sous le doigt
     const x = ox + trace.x * c, y = oy + trace.y * c;
@@ -501,6 +516,8 @@ function interface_() {
     else if (m.stats.planches === 0) aide = 'Le bois arrive. Les planches vont sortir.';
     else aide = 'Trace maintenant de la scierie jusqu\'au pont, vers le Hub.';
   }
+  if (!aide && h.idx >= 2 && !m.bat.some(x => x.type === 'pelleteuse')) aide = 'Nouveau : la pelleteuse. Construire, puis pose-la contre le gisement de calcaire (à droite).';
+  else if (!aide && h.idx >= 3 && !m.bat.some(x => x.type === 'concasseur') && m.bat.some(x => x.type === 'pelleteuse')) aide = 'Le concasseur transforme le calcaire en blocs : pose-le sur le trajet du calcaire, puis relie-le au Hub.';
   if (mode === 'tourner') aide = 'Touche un tapis pour le tourner d\'un quart de tour. Un point orange = sens verrouillé. Au bout de 4 touches, il redevient automatique.';
   if (mode === 'construire' && piece && !aide) aide = 'Glisse sur la carte, relâche pour poser. Touche une machine pour la tourner, glisse-la pour la déplacer.';
   if (panneauOuvert) aide = '';
@@ -525,7 +542,7 @@ Jeu.boutonEco($('bt-eco'), () => ajuste(false));
 let confirmeVider = 0;
 $('bt-vider').onclick = () => {
   if (Date.now() - confirmeVider > 3000) { confirmeVider = Date.now(); $('bt-vider').textContent = 'Sûre ? Touche encore pour effacer'; return; }
-  m = L.creerMonde(); sauver(); hist.length = 0; hist.push({ qui: 'gaspard', humeur: 'neutre', texte: demande(), t: Date.now() }); nonLus = 1; sauverMessages(); derRappel = ''; $('bt-vider').textContent = 'Tout effacer'; confirmeVider = 0;
+  m = L.creerMonde(); sauver(); hist.length = 0; hist.push({ qui: L.commande(m.hub.idx).qui, humeur: 'neutre', texte: demande(), t: Date.now() }); nonLus = 1; sauverMessages(); derRappel = ''; $('bt-vider').textContent = 'Tout effacer'; confirmeVider = 0;
 };
 $('bt-reg').onclick = () => $('reglages').classList.add('ouvert');
 $('bt-fermer').onclick = () => $('reglages').classList.remove('ouvert');
