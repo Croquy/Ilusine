@@ -145,3 +145,54 @@ test('sauvegarde v2 : machines construites et nœuds, et vieille sauvegarde v1 c
   const m3 = L.creerMonde(); L.importer(m3, { v: 1, tapis: [[4, 5, 1]], hub: { idx: 2, livre: 1, livreTotal: 20 } });
   assert.ok(L.ramassable(m3, 6, 9) && m3.tapis['4,5'] && m3.hub.idx === 2, 'les machines de la v0.2 reviennent');
 });
+
+test('sens automatique : le tapis roule de l\'abatteuse vers la scierie, même tracé à l\'envers', () => {
+  const m = depart();                        // abatteuse en (2..3, 9), scierie en (6..8, 9..10)
+  trace(m, [[5, 9], [4, 9]]);                // tracé depuis la scierie vers l'abatteuse
+  assert.strictEqual(m.tapis['4,9'].dir, 1);
+  assert.strictEqual(m.tapis['5,9'].dir, 1);
+});
+
+test('sens automatique : tracé en virage, depuis la scierie vers l\'abatteuse', () => {
+  const m = depart();
+  trace(m, [[5, 10], [4, 10], [4, 11], [4, 12]]);          // la scierie à gauche (6,10) ; 4,12 est loin de l'abatteuse
+  trace(m, [[5, 10], [4, 10], [4, 9]]);                    // jusqu'à l'abatteuse (3,9)
+  // la ligne relie la scierie (5,10)->(6,10) à l'abatteuse (4,9)->(3,9) : sens abatteuse -> scierie
+  assert.strictEqual(m.tapis['4,9'].dir, 2);
+  assert.strictEqual(m.tapis['4,10'].dir, 1);
+  assert.strictEqual(m.tapis['5,10'].dir, 1);
+});
+
+test('sens automatique : de la scierie vers le pont du Hub', () => {
+  const m = depart();
+  trace(m, [[5, 4], [5, 6], [6, 8]].slice(0, 2));          // (5,4) en haut, (5,6) plus bas
+  trace(m, [[5, 4], [5, 7], [5, 8], [6, 8]]);              // (6,8) touche le haut de la scierie
+  assert.strictEqual(m.tapis['5,4'].dir, 0);               // vers le pont (5,3)
+  assert.strictEqual(m.tapis['6,8'].dir, 3);               // la scierie sort par la gauche puis monte
+  assert.strictEqual(m.tapis['5,8'].dir, 0);
+});
+
+test('sens automatique : une ligne posée avant la machine est corrigée quand la machine arrive', () => {
+  const m = L.creerMonde(); m.hub.idx = 9;
+  trace(m, [[5, 9], [4, 9]]);                // aucun repère : on garde le sens du tracé
+  assert.strictEqual(m.tapis['5,9'].dir, 3);
+  L.construire(m, 'bucheron', 2, 9, 0);
+  L.construire(m, 'scierie', 6, 9, 0);
+  assert.strictEqual(m.tapis['4,9'].dir, 1);
+  assert.strictEqual(m.tapis['5,9'].dir, 1);
+});
+
+test('tourner : sens choisi à la main, que l\'automatisme ne touche plus, et qui survit à la sauvegarde', () => {
+  const m = depart();
+  trace(m, [[4, 9], [5, 9]]);
+  assert.strictEqual(m.tapis['5,9'].dir, 1);
+  assert.ok(L.tournerTapis(m, 5, 9));
+  assert.strictEqual(m.tapis['5,9'].dir, 2);
+  L.orienter(m);
+  assert.strictEqual(m.tapis['5,9'].dir, 2);
+  const n = depart(); n.bat.length = 2;
+  L.importer(n, L.exporter(m));
+  assert.strictEqual(n.tapis['5,9'].dir, 2);
+  assert.ok(n.tapis['5,9'].fixe);
+  assert.ok(n.tapis['4,9'].l, 'les liens sont gardés');
+});

@@ -211,10 +211,17 @@
   function construire(m, type, x, y, rot) {
     if (!peutConstruire(m, type, x, y, rot).ok) return null;
     var c = CATALOGUE[type];
-    if (c.noeud) { m.tapis[cle(x, y)] = { dir: 0, items: [], kind: type }; return m.tapis[cle(x, y)]; }
+    if (c.noeud) {
+      var avant = m.tapis[cle(x, y)];
+      m.tapis[cle(x, y)] = { dir: 0, items: [], kind: type, l: avant ? avant.l : 0 };
+      for (var dd = 0; dd < 4; dd++) lier(m, x, y, x + DIRS[dd][0], y + DIRS[dd][1]);   // un nœud se raccorde à tous les tapis qui le touchent
+      orienter(m);
+      return m.tapis[cle(x, y)];
+    }
     var d = dims(type, rot || 0), b = { type: type, x: x, y: y, w: d[0], h: d[1], rot: rot || 0, t: 0 };
     if (type === 'scierie') { b.stock = 0; b.sortie = 0; b.actif = false; }
     m.bat.push(b);
+    orienter(m);
     return b;
   }
   // Ce qui se trouve en (x, y) et qu'on peut ramasser : un bâtiment construit ou un nœud de tapis. Le Hub et le pont sont fixes.
@@ -226,7 +233,8 @@
   }
   function retirer(m, r) {
     if (r.bat) m.bat.splice(m.bat.indexOf(r.bat), 1);
-    else for (var k in m.tapis) if (m.tapis[k] === r.noeud) delete m.tapis[k];
+    else for (var k in m.tapis) if (m.tapis[k] === r.noeud) { var p = k.split(','); enleverTapis(m, +p[0], +p[1]); }
+    orienter(m);
   }
 
   // ---- Tracer au doigt ----
@@ -236,9 +244,133 @@
   }
   function poserTapis(m, x, y, dir) {
     var t = m.tapis[cle(x, y)];
-    if (t) t.dir = dir; else m.tapis[cle(x, y)] = { dir: dir, items: [] };
+    if (t) { if (!t.fixe && !t.kind) t.dir = dir; } else m.tapis[cle(x, y)] = { dir: dir, items: [], l: 0 };
   }
-  function enleverTapis(m, x, y) { delete m.tapis[cle(x, y)]; }
+  // Deux cases de tapis tracées à la suite sont « liées » : c'est ce qui dit quelles cases forment une même ligne (bit d = lien vers la direction d).
+  function lier(m, x1, y1, x2, y2) {
+    var a = m.tapis[cle(x1, y1)], b = m.tapis[cle(x2, y2)], d = dirDe(x1, y1, x2, y2);
+    if (!a || !b || d < 0) return;
+    a.l = (a.l || 0) | (1 << d); b.l = (b.l || 0) | (1 << ((d + 2) % 4));
+  }
+  function enleverTapis(m, x, y) {
+    var t = m.tapis[cle(x, y)];
+    if (!t) return;
+    for (var d = 0; d < 4; d++) {
+      var n = (t.l & (1 << d)) ? m.tapis[cle(x + DIRS[d][0], y + DIRS[d][1])] : null;
+      if (n) n.l &= ~(1 << ((d + 2) % 4));
+    }
+    delete m.tapis[cle(x, y)];
+  }
+  // Toucher un tapis avec « Tourner » : quart de tour, et le sens est alors choisi à la main (l'automatisme n'y touche plus).
+  function tournerTapis(m, x, y) {
+    var t = m.tapis[cle(x, y)];
+    if (!t || t.kind) return false;
+    t.dir = (t.dir + 1) % 4; t.fixe = true; return true;
+  }
+
+  // ---- Sens automatique : le tapis roule d'une sortie de machine vers une entrée, quel que soit le sens du tracé ----
+  // Ce que chaque machine produit et accepte (pour ajouter une machine ou une recette : une ligne ici).
+  var ES = {
+    bucheron: { prod: 'bois', acc: [] },
+    scierie: { prod: 'planche', acc: ['bois'] },
+    hub: { prod: null, acc: ['planche'] },
+    pont: { prod: null, acc: ['planche'] }
+  };
+  // Rang d'une machine dans la chaîne : 0 = elle n'a besoin de rien (abatteuse), puis 1 + le rang de ce qui la fournit.
+  function rang(type) {
+    var e = ES[type], r = 0;
+    if (!e || !e.acc.length) return 0;
+    for (var k in ES) if (k !== type && ES[k].prod && e.acc.indexOf(ES[k].prod) >= 0) r = Math.max(r, 1 + rang(k));
+    return r;
+  }
+  function cleEtat(x, y, axe) { return cle(x, y) + (axe >= 0 ? '#' + axe : ''); }
+  // Cases reliées à (x, y). `axe` : la voie suivie quand la case est un croisement (0 vertical, 1 horizontal).
+  function reliees(m, x, y, axe) {
+    var t = m.tapis[cle(x, y)], res = [];
+    for (var d = 0; d < 4; d++) {
+      if (!(t.l & (1 << d))) continue;
+      if (t.kind === 'croisement' && (d & 1) !== axe) continue;
+      var nx = x + DIRS[d][0], ny = y + DIRS[d][1], n = m.tapis[cle(nx, ny)];
+      if (n) res.push({ x: nx, y: ny, d: d, axe: n.kind === 'croisement' ? (d & 1) : -1 });
+    }
+    return res;
+  }
+  function orienter(m) {
+    var vu = {}, k, p;
+    for (k in m.tapis) {
+      p = k.split(',');
+      var t0 = m.tapis[k], axes = t0.kind === 'croisement' ? [0, 1] : [-1];
+      for (var ai = 0; ai < axes.length; ai++) {
+        var dep = { x: +p[0], y: +p[1], axe: axes[ai] };
+        if (vu[cleEtat(dep.x, dep.y, dep.axe)]) continue;
+        // 1. la ligne entière
+        var ligne = [dep], i = 0; vu[cleEtat(dep.x, dep.y, dep.axe)] = 1;
+        while (i < ligne.length) {
+          reliees(m, ligne[i].x, ligne[i].y, ligne[i].axe).forEach(function (n) {
+            var kk = cleEtat(n.x, n.y, n.axe);
+            if (!vu[kk]) { vu[kk] = 1; ligne.push({ x: n.x, y: n.y, axe: n.axe }); }
+          });
+          i++;
+        }
+        // 2. ses entrées et sorties : les bouts de ligne posés contre une machine
+        var ports = [], types = [];
+        ligne.forEach(function (s) {
+          var t = m.tapis[cle(s.x, s.y)];
+          if (t.kind || reliees(m, s.x, s.y, s.axe).length > 1) return;
+          for (var d = 0; d < 4; d++) {
+            var b = batAt(m, s.x + DIRS[d][0], s.y + DIRS[d][1]);
+            if (b && ES[b.type]) { ports.push({ x: s.x, y: s.y, d: d, b: b }); if (types.indexOf(b.type) < 0) types.push(b.type); }
+          }
+        });
+        var rangs = types.map(rang);
+        var sources = [], puits = [];
+        ports.forEach(function (po) {
+          var r = rang(po.b.type), e = ES[po.b.type];
+          var plusBas = rangs.some(function (q) { return q < r; }), plusHaut = rangs.some(function (q) { return q > r; });
+          if (plusBas && !plusHaut) puits.push(po);
+          else if (plusHaut && !plusBas) sources.push(po);
+          else if (!plusBas && !plusHaut) { if (!e.acc.length) sources.push(po); else if (!e.prod) puits.push(po); }
+        });
+        if (!sources.length && !puits.length) continue;   // rien ne dit le sens : on garde celui du tracé
+        var regle = function (x, y, d) { var t = m.tapis[cle(x, y)]; if (t && !t.fixe && !t.kind) t.dir = d; };
+        // Parcours en largeur depuis les cases de départ. `passeNoeud` : on traverse jonctions et croisements (sinon on s'arrête devant).
+        var parcours = function (departs, passeNoeud) {
+          var arbre = {}, file = [], j = 0;
+          departs.forEach(function (po) {
+            var kk = cleEtat(po.x, po.y, -1);
+            if (!arbre[kk]) { arbre[kk] = { x: po.x, y: po.y, axe: -1, pere: null, d: po.d }; file.push(arbre[kk]); }
+          });
+          while (j < file.length) {
+            var c = file[j++];
+            if (m.tapis[cle(c.x, c.y)].kind && !passeNoeud) continue;
+            reliees(m, c.x, c.y, c.axe).forEach(function (n) {
+              var kk = cleEtat(n.x, n.y, n.axe);
+              if (arbre[kk]) return;
+              arbre[kk] = { x: n.x, y: n.y, axe: n.axe, pere: c, d: n.d, fils: 0 }; c.fils = (c.fils || 0) + 1; file.push(arbre[kk]);
+            });
+          }
+          return { arbre: arbre, file: file };
+        };
+        if (puits.length) {
+          // on remonte depuis la machine qui reçoit : chaque case pointe vers celle qui la précède (vers le Hub...)
+          var r = parcours(puits, sources.length > 0);
+          if (sources.length) {
+            sources.forEach(function (po) {        // seulement les cases qui mènent d'une source à un puits
+              var c = r.arbre[cleEtat(po.x, po.y, -1)];
+              while (c) { regle(c.x, c.y, c.pere ? (c.d + 2) % 4 : c.d); c = c.pere; }
+            });
+          } else r.file.forEach(function (c) { regle(c.x, c.y, c.pere ? (c.d + 2) % 4 : c.d); });
+        } else {
+          // on descend depuis la machine qui fournit : chaque case pointe vers la suivante ; le bout de ligne garde le sens d'arrivée
+          var r2 = parcours(sources, false);
+          r2.file.forEach(function (c) {
+            if (c.pere) regle(c.pere.x, c.pere.y, c.d);
+            if (!c.fils) regle(c.x, c.y, c.pere ? c.d : (c.d + 2) % 4);
+          });
+        }
+      }
+    }
+  }
 
   function debutTrace(m, x, y) {
     if (genre(m, x, y) === 'bloc' || genre(m, x, y) === null) return null;
@@ -268,12 +400,14 @@
     if (g === 'vide') { poserTapis(m, nx, ny, dir); pile.push({ x: nx, y: ny, cree: true }); }
     else if (g === 'tapis') { poserTapis(m, nx, ny, dir); pile.push({ x: nx, y: ny, cree: false }); }
     else pile.push({ x: nx, y: ny, cree: false });
+    lier(m, tr.x, tr.y, nx, ny);
     tr.x = nx; tr.y = ny;
     return true;
   }
   // Lever le doigt : un simple toucher sur un tapis l'enlève.
   function finTrace(m, tr) {
     if (tr && !tr.bouge && tr.depart === 'tapis') enleverTapis(m, tr.x, tr.y);
+    else if (tr && tr.bouge) orienter(m);
   }
   // Va de la case du doigt à la nouvelle, une case à la fois (le doigt peut en sauter).
   function deplacerTrace(m, tr, cx, cy) {
@@ -293,7 +427,7 @@
   // v1 (v0.1 à 0.3) : tapis + commande du Hub, machines toujours aux mêmes places. v2 : on garde aussi les machines construites.
   function exporter(m) {
     var t = [], bat = [];
-    for (var k in m.tapis) { var p = k.split(','); t.push([+p[0], +p[1], m.tapis[k].dir, m.tapis[k].kind || 0]); }
+    for (var k in m.tapis) { var p = k.split(','); t.push([+p[0], +p[1], m.tapis[k].dir, m.tapis[k].kind || 0, m.tapis[k].l || 0, m.tapis[k].fixe ? 1 : 0]); }
     m.bat.forEach(function (b) { if (CATALOGUE[b.type] && !CATALOGUE[b.type].noeud) bat.push([b.type, b.x, b.y, b.rot || 0]); });
     return { v: 2, bat: bat, tapis: t, hub: { idx: m.hub.idx, livre: m.hub.livre, livreTotal: m.hub.livreTotal } };
   }
@@ -306,8 +440,11 @@
     (s.tapis || []).forEach(function (a) {
       var g = genre(m, a[0], a[1]);
       if (g !== 'vide' || !(a[2] >= 0 && a[2] < 4)) return;
-      if (a[3] && CATALOGUE[a[3]] && CATALOGUE[a[3]].noeud) m.tapis[cle(a[0], a[1])] = { dir: 0, items: [], kind: a[3] };
-      else poserTapis(m, a[0], a[1], a[2]);
+      if (a[3] && CATALOGUE[a[3]] && CATALOGUE[a[3]].noeud) m.tapis[cle(a[0], a[1])] = { dir: 0, items: [], kind: a[3], l: a[4] | 0 };
+      else { poserTapis(m, a[0], a[1], a[2]); var tt = m.tapis[cle(a[0], a[1])]; tt.l = a[4] | 0; if (a[5]) tt.fixe = true; }
+    });
+    (s.tapis || []).forEach(function (a) {      // vieilles sauvegardes (sans liens) : une case est liée à celle vers laquelle elle pointe
+      if (a[4] === undefined && m.tapis[cle(a[0], a[1])] && a[2] >= 0 && a[2] < 4) lier(m, a[0], a[1], a[0] + DIRS[a[2]][0], a[1] + DIRS[a[2]][1]);
     });
     if (s.hub) {
       var i = Math.max(0, s.hub.idx | 0);
@@ -321,7 +458,7 @@
   var L = {
     DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, maj: maj, genre: genre, batAt: batAt, total: total, cle: cle,
     debutTrace: debutTrace, pasTrace: pasTrace, deplacerTrace: deplacerTrace, finTrace: finTrace, enleverTapis: enleverTapis,
-    poserTapis: poserTapis, exporter: exporter, importer: importer, sorties: sorties,
+    poserTapis: poserTapis, tournerTapis: tournerTapis, orienter: orienter, lier: lier, exporter: exporter, importer: importer, sorties: sorties,
     CATALOGUE: CATALOGUE, dims: dims, disponible: disponible, peutConstruire: peutConstruire, construire: construire, ramassable: ramassable, retirer: retirer
   };
   if (typeof module !== 'undefined') module.exports = L;

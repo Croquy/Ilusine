@@ -48,7 +48,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:600 1
 #radar{position:absolute;left:10px;bottom:10px;width:54px;height:54px;padding:0;border:0;background:none;display:block}
 #radar img{width:100%;height:100%;display:block}
 #bas{flex:none;display:flex;justify-content:space-around;align-items:flex-start;padding:6px 8px 8px;background:linear-gradient(#0d0a1a00,#0d0a1a 40%)}
-.bt{width:74px;padding:0;border:0;background:none;height:auto;flex-direction:column;gap:2px;color:var(--text-mid);font-size:11px;position:relative;display:flex;align-items:center}
+.bt{width:64px;padding:0;border:0;background:none;height:auto;flex-direction:column;gap:2px;color:var(--text-mid);font-size:11px;position:relative;display:flex;align-items:center}
 .bt img{width:56px;height:58px;object-fit:contain;display:block;filter:saturate(.55) brightness(.85)}
 .bt.actif img{filter:none}
 .bt.actif{color:var(--text)}
@@ -87,6 +87,7 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;s
   <div id="palette" hidden></div>
   <div id="bas">
     <button class="bt actif" id="bt-tapis"><img src="img/btn-tapis.webp" alt="">Tapis</button>
+    <button class="bt" id="bt-tourner"><img src="img/btn-tourner.webp" alt="">Tourner</button>
     <button class="bt" id="bt-gomme"><img src="img/btn-gomme.webp" alt="">Gomme</button>
     <button class="bt" id="bt-construire"><img src="img/btn-construire.webp" alt="">Construire</button>
     <button class="bt" id="bt-reg"><img src="img/btn-reglages.webp" alt="">Réglages</button>
@@ -106,7 +107,7 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;s
 </div>
 <script src="jeu-mobile.js"></script>
 <script src="pwa.js"></script>
-<script src="logique.js?v=0.4.0"></script>
-<script src="jeu.js?v=0.4.0"></script>
+<script src="logique.js?v=0.4.1"></script>
+<script src="jeu.js?v=0.4.1"></script>
 </body>
 </html>
