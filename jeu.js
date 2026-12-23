@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.5.1';
+const VERSION = '0.6.0';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -46,26 +46,78 @@ function evenements() {
     else if (e.t === 'livre') sale = true;
   });
 }
-// Image de l'interlocuteur, effets d'écran (grésillement quand ça change, tremblement quand Gaspard râle) et texte qui s'écrit.
-['gaspard', 'mireille'].forEach(p => ['neutre', 'content', 'agace', 'surpris'].forEach(h => { new Image().src = 'img/' + p + '-' + h + '.webp?v=' + VERSION; }));
-function affiche(p, now) {
-  parole = p; paroleDepuis = now; texteVu = 0;
-  const por = $('portrait');
-  $('visage').src = 'img/' + p.qui + '-' + p.humeur + '.webp?v=' + VERSION;
-  $('nom').textContent = PERSOS[p.qui].nom;
-  por.classList.remove('gresille'); void por.offsetWidth; por.classList.add('gresille');
-  por.classList.toggle('tremble', p.humeur === 'agace');
+// ---- Messages : historique façon SMS, popup à chaque nouveau message, pastille « non lus » ----
+const CLE_MSG = 'ilusine.messages';
+let hist = []; try { hist = JSON.parse(localStorage.getItem(CLE_MSG) || '[]'); } catch (e) { hist = []; }
+let nonLus = 0, popups = [], popupFin = 0, panneauOuvert = false;
+const visage = (qui, humeur) => 'img/' + qui + '-' + humeur + '.webp?v=' + VERSION;
+['gaspard', 'mireille'].forEach(p => ['neutre', 'content', 'agace', 'surpris'].forEach(h => { new Image().src = visage(p, h); }));
+function sauverMessages() { try { localStorage.setItem(CLE_MSG, JSON.stringify(hist.slice(-40))); } catch (e) { /* tant pis */ } }
+function dit(qui, humeur, texte) {
+  const dernier = hist[hist.length - 1];
+  if (dernier && dernier.texte === texte) return;
+  if (hist.some(x => x.texte === texte && Date.now() - x.t < 25000)) return;      // pas de répétition rapprochée (bois brut en rafale...)
+  const msg = { qui, humeur, texte, t: Date.now() };
+  hist.push(msg); sauverMessages();
+  if (panneauOuvert) { rendPanneau(true); } else { nonLus++; popups.push(msg); if (popups.length > 3) popups.shift(); }
+  derRappel = '';
 }
+function demande() { return DEMANDES[m.hub.idx % DEMANDES.length].replace('{n}', m.hub.total); }
+function evenements() {
+  m.events.splice(0).forEach(e => {
+    if (e.t === 'commande') {
+      dit('gaspard', 'content', MERCIS[e.idx % MERCIS.length]); Jeu.vibre([30, 40, 30]); sale = true;
+      dit('gaspard', 'neutre', demande());
+    } else if (e.t === 'debloque') {
+      dit('mireille', 'surpris', NOUVEAU[(m.hub.idx - 1) % NOUVEAU.length] + ' ' + e.ids.map(i => L.CATALOGUE[i].nom).join(', ') + '.'); majPalette();
+    } else if (e.t === 'refus') dit('gaspard', 'agace', REFUS[Math.floor(Math.random() * REFUS.length)]);
+    else if (e.t === 'livre') sale = true;
+  });
+}
+if (!hist.length) hist.push({ qui: 'gaspard', humeur: 'neutre', texte: demande(), t: Date.now() }), nonLus = 1;
+function rendPanneau(garde) {
+  const liste = $('pan-liste'), h = m.hub;
+  $('cmd').textContent = 'Commande ' + (h.idx + 1);
+  $('prog').textContent = h.livre + ' / ' + h.total + ' planches';
+  $('tube').querySelector('i').style.width = (74.5 * h.livre / h.total) + '%';
+  liste.innerHTML = '';
+  hist.slice(-30).forEach((x, i, tab) => {
+    const d = document.createElement('div'); d.className = 'msg' + (i >= tab.length - nonLus ? ' neuf' : '');
+    d.innerHTML = '<img alt="" src="' + visage(x.qui, x.humeur) + '"><div><small>' + PERSOS[x.qui].nom + '</small></div>';
+    d.querySelector('div').appendChild(document.createTextNode(x.texte));
+    liste.appendChild(d);
+  });
+  liste.scrollTop = liste.scrollHeight;
+  if (garde) { nonLus = 0; derRappel = ''; }
+}
+function ouvrePanneau() {
+  panneauOuvert = true; $('panneau').hidden = false; $('popup').hidden = true; popups.length = 0;
+  rendPanneau(false); nonLus = 0; derRappel = ''; setTimeout(() => { if (panneauOuvert) rendPanneau(false); }, 0);
+}
+function fermePanneau() { panneauOuvert = false; $('panneau').hidden = true; }
+$('rappel').onclick = () => panneauOuvert ? fermePanneau() : ouvrePanneau();
+$('pan-x').onclick = fermePanneau;
+$('popup').onclick = ouvrePanneau;
+let derRappel = '';
 function talkie(now) {
-  if (file.length && (!parole || !parole.duree || now > paroleJusqua)) {
-    const p = file.shift(); affiche(p, now); paroleJusqua = now + p.duree * 1000;
-  } else if (!parole || (parole.duree && now > paroleJusqua)) {
-    if (!parole || !parole.defaut) affiche({ qui: 'gaspard', humeur: 'neutre', texte: demande(), duree: 0, defaut: true }, now);
+  // popup : un message à la fois, 4,5 s (ou jusqu'au suivant, après 2 s)
+  const pop = $('popup');
+  if (!pop.hidden && (now > popupFin || (popups.length && now > popupFin - 2500))) pop.hidden = true;
+  if (pop.hidden && popups.length && !panneauOuvert) {
+    const x = popups.shift(); pop.hidden = false; popupFin = now + 4500;
+    $('pop-visage').src = visage(x.qui, x.humeur); $('pop-nom').textContent = PERSOS[x.qui].nom; $('pop-texte').textContent = x.texte;
+    pop.classList.remove('tremble'); void pop.offsetWidth; pop.classList.toggle('tremble', x.humeur === 'agace');
   }
-  if (parole && parole.defaut) { const t = demande(); if (t !== parole.texte) { parole.texte = t; texteVu = 0; } }
-  if (parole && parole.humeur === 'agace' && now - paroleDepuis > 1400) $('portrait').classList.remove('tremble');
-  const n = Math.min(parole.texte.length, Math.floor((now - paroleDepuis) / 28));
-  if (n !== texteVu) { texteVu = n; $('texte').textContent = parole.texte.slice(0, n); }
+  const h = m.hub, dernier = hist[hist.length - 1] || { qui: 'gaspard', humeur: 'neutre' };
+  const r = h.livre + '/' + h.total + '|' + nonLus + '|' + dernier.qui + dernier.humeur + '|' + panneauOuvert;
+  if (r !== derRappel) {
+    derRappel = r;
+    $('rap-texte').textContent = 'Planches ' + h.livre + '/' + h.total;
+    $('rap-barre').firstChild.style.width = (100 * h.livre / h.total) + '%';
+    $('rap-visage').src = visage(dernier.qui, dernier.humeur);
+    $('pastille').hidden = !nonLus; $('pastille').textContent = nonLus;
+    if (panneauOuvert) rendPanneau(true);
+  }
 }
 
 // ---- Écran et caméra ----
@@ -147,6 +199,7 @@ toile.addEventListener('pointerdown', e => {
   try { toile.setPointerCapture(e.pointerId); } catch (err) { /* pointeur déjà fini : sans importance */ }
   if (doigts.size === 1 && !bloque) {
     if (e.button > 0) { panSimple = true; return; }                       // clic droit ou milieu : déplacer la carte
+    { const c0 = celluleDe(p), b0 = L.batAt(m, c0.x, c0.y); if (b0 && (b0.type === 'hub' || b0.type === 'pont') && (mode === 'gomme' || mode === 'tourner')) { ouvrePanneau(); return; } }
     if (mode === 'gomme') { gomme = true; efface(p); return; }
     if (mode === 'tourner') { const cc = celluleDe(p); if (L.tournerTapis(m, cc.x, cc.y)) { sale = true; Jeu.vibre(10); } else panSimple = true; return; }
     if (mode === 'construire') { debutConstruction(p, e); return; }
@@ -179,6 +232,7 @@ function leve(e) {
   if (!doigts.has(e.pointerId)) return;
   doigts.delete(e.pointerId);
   if (doigts.size === 0) {
+    if (trace && !trace.bouge && !bloque && (() => { const b = L.batAt(m, trace.x, trace.y); return b && (b.type === 'hub' || b.type === 'pont'); })()) ouvrePanneau();
     if (trace) { L.finTrace(m, trace); sale = true; }
     if (mode === 'construire' && !bloque && (fantome || origine)) finConstruction(e);
   }
@@ -433,15 +487,10 @@ function dessine(t) {
 }
 
 // ---- Texte du haut et conseils ----
-let derTexte = '', derProg = '', derAide = '';
+let derAide = '';
 function interface_() {
   const h = m.hub, now = performance.now();
   talkie(now);
-  const prog = h.livre + ' / ' + h.total + ' planches';
-  if (prog !== derProg) {
-    $('tube').querySelector('i').style.width = (74.5 * h.livre / h.total) + '%';
-    $('cmd').textContent = 'Commande ' + (h.idx + 1); $('prog').textContent = prog; derProg = prog;
-  }
   let aide = '';
   const aBois = m.bat.some(x => x.type === 'bucheron'), aScie = m.bat.some(x => x.type === 'scierie');
   if (h.livreTotal === 0) {
@@ -454,6 +503,7 @@ function interface_() {
   }
   if (mode === 'tourner') aide = 'Touche un tapis pour le tourner d\'un quart de tour. Un point orange = sens verrouillé. Au bout de 4 touches, il redevient automatique.';
   if (mode === 'construire' && piece && !aide) aide = 'Glisse sur la carte, relâche pour poser. Touche une machine pour la tourner, glisse-la pour la déplacer.';
+  if (panneauOuvert) aide = '';
   if (aide !== derAide) { $('aide').textContent = aide; $('aide').hidden = !aide; derAide = aide; }
 }
 
@@ -475,7 +525,7 @@ Jeu.boutonEco($('bt-eco'), () => ajuste(false));
 let confirmeVider = 0;
 $('bt-vider').onclick = () => {
   if (Date.now() - confirmeVider > 3000) { confirmeVider = Date.now(); $('bt-vider').textContent = 'Sûre ? Touche encore pour effacer'; return; }
-  m = L.creerMonde(); sauver(); $('bt-vider').textContent = 'Tout effacer'; confirmeVider = 0;
+  m = L.creerMonde(); sauver(); hist.length = 0; hist.push({ qui: 'gaspard', humeur: 'neutre', texte: demande(), t: Date.now() }); nonLus = 1; sauverMessages(); derRappel = ''; $('bt-vider').textContent = 'Tout effacer'; confirmeVider = 0;
 };
 $('bt-reg').onclick = () => $('reglages').classList.add('ouvert');
 $('bt-fermer').onclick = () => $('reglages').classList.remove('ouvert');
