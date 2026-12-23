@@ -4,10 +4,11 @@
 (function (racine) {
   var DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]]; // 0 haut, 1 droite, 2 bas, 3 gauche
   var VITESSE = 2.2;      // cases par seconde sur un tapis
-  var ECART = 0.42;       // distance minimale entre deux objets sur un tapis (en cases)
+  var ECART = 0.55;       // distance minimale entre deux objets sur un tapis (en cases)
   var CYCLE_BUCHERON = 2.4;
   var CYCLE_SCIERIE = 1.3;
   var STOCK_SCIERIE = 4;
+  var m_id = 0;       // numéro d'objet : choisit quelle image de rondin ou de planche on dessine
   var COMMANDES = [6, 12, 24, 40, 60];
 
   function total(i) { return i < COMMANDES.length ? COMMANDES[i] : 60 + (i - COMMANDES.length + 1) * 20; }
@@ -55,7 +56,7 @@
   function poser(t, type, depuis) {
     var dernier = t.items[t.items.length - 1];
     if (dernier && dernier.t < ECART) return false;
-    t.items.push({ type: type, t: 0, de: depuis });
+    t.items.push({ type: type, t: 0, de: depuis, id: (m_id = (m_id + 1) % 9973) });
     return true;
   }
 
