@@ -267,20 +267,19 @@ test('mode test : les quantités des commandes sont divisées par cinq', () => {
   assert.deepStrictEqual(L.commande(0).demande, { planche: 20 });
 });
 
-test('aimant : un tracé qui s\'arrête 1 à 3 cases avant la machine est prolongé jusqu\'à elle, dans les deux sens', () => {
+test('aimant : un tracé qui s\'arrête 1 à 3 cases avant la machine est prolongé tout droit, jamais en tournant', () => {
   L.reglerAimant(true);
   try {
-    for (const envers of [false, true]) {
-      const m = depart();                                  // abatteuse (2..3, 9), scierie (6..8, 9..10)
-      trace(m, envers ? [[4, 9], [4, 9]].slice(0, 1).concat([[4, 9]]) : [[4, 9], [4, 9]]);
-      const n = depart();
-      trace(n, envers ? [[5, 9], [4, 9]] : [[4, 9], [5, 9]]);
-      assert.ok(n.tapis['5,9'] && n.tapis['4,9']);
-      const p = depart();
-      trace(p, envers ? [[4, 9], [4, 10]].slice(0, 2) : [[4, 9], [4, 10]]);   // part de l'abatteuse, tourne : l'aimant rejoint la scierie
-      for (let i = 0; i < 400 && p.stats.planches < 1; i++) L.maj(p, 0.05);
-      assert.ok(p.stats.bois >= 1, 'le bois arrive à la scierie');
-    }
+    const m = depart();                                  // abatteuse (2..3, 9), scierie (6..8, 9..10)
+    trace(m, [[3, 10], [4, 10]]);                        // le doigt s'arrête 1 case avant la scierie
+    assert.ok(m.tapis['5,10'], 'prolongé jusqu\'à la scierie');
+    assert.strictEqual(m.tapis['5,10'].dir, 1);
+    const n = depart();
+    trace(n, [[4, 11], [4, 12]]);                        // loin de tout, qui tourne : rien n'est ajouté
+    assert.strictEqual(Object.keys(n.tapis).length, 2);
+    const p = depart();
+    trace(p, [[4, 9], [4, 8]]);                          // part de l'abatteuse, monte : aucun tapis en plus, ni vers le Hub ni ailleurs
+    assert.strictEqual(Object.keys(p.tapis).length, 2);
   } finally { L.reglerAimant(false); }
 });
 

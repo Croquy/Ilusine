@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.7.3';
+const VERSION = '0.7.4';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -343,7 +343,7 @@ function dessineTapis(t, c) {
 function dessineItem(it, px, py, ang, c) {
   const bois = it.type === 'bois', brut = it.type === 'calcaire', bloc = it.type === 'bloc';
   const img = bois ? IMG['rondin-' + (1 + (it.id % 3))] : brut ? IMG.calcaire : bloc ? IMG.bloc : IMG['planche-' + (1 + (it.id % 3))];
-  const long = c * (bois ? .45 : brut ? .34 : bloc ? .3 : .42), haut = long * img.naturalHeight / img.naturalWidth;
+  const long = c * (bois ? .33 : brut ? .3 : bloc ? .28 : .34), haut = long * img.naturalHeight / img.naturalWidth;
   ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
   ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(1.5, haut * .55, long * .5, haut * .55, 0, 0, 7); ctx.fill();
   ctx.drawImage(img, -long / 2, -haut / 2, long, haut);

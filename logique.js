@@ -115,7 +115,9 @@
         if (!t || t.kind) continue;
         var cx = nx + DIRS[t.dir][0], cy = ny + DIRS[t.dir][1];
         if (cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h) continue; // pointe vers le bâtiment : c'est une entrée
-        if (t.dir !== d && nbLiens(t) > 1) continue;                                // une ligne qui longe la machine ne lui prend rien : seul un bout de ligne ou un tapis qui s'éloigne
+        // Une sortie : un tapis qui s'éloigne de la machine et dont la ligne continue (lien vers l'extérieur).
+        // Un bout isolé, ou une ligne qui longe la machine, ne reçoit rien : on ne sait pas encore à quoi il sert.
+        if (!(t.l & (1 << t.dir)) || (t.dir !== d && nbLiens(t) > 1)) continue;
         if (res.indexOf(t) < 0) res.push(t);
       }
     }
@@ -424,6 +426,43 @@
       });
     });
   }
+  // Une ligne simple (sans jonction ni croisement, sans branche) n'a que deux sens possibles : l'un ou l'autre, d'un bout à l'autre.
+  // Après le calcul par machines, on s'assure qu'elle est bien uniforme : le relâchement ne change jamais la forme du trajet tracé.
+  function uniformiser(m, ligne, sources, puits) {
+    var i, ts = ligne.map(function (s) { return m.tapis[cle(s.x, s.y)]; });
+    for (i = 0; i < ts.length; i++) if (ts[i].kind || ts[i].fixe || nbLiens(ts[i]) > 2) return;
+    var bouts = ligne.filter(function (s) { return reliees(m, s.x, s.y, s.axe).length <= 1; });
+    if (ligne.length < 2 || bouts.length !== 2) return;
+    var chemin = [bouts[0]], vu = {}; vu[cle(bouts[0].x, bouts[0].y)] = 1;
+    for (;;) {
+      var cur = chemin[chemin.length - 1], suite = reliees(m, cur.x, cur.y, cur.axe).filter(function (n) { return !vu[cle(n.x, n.y)]; })[0];
+      if (!suite) break;
+      vu[cle(suite.x, suite.y)] = 1; chemin.push({ x: suite.x, y: suite.y, axe: suite.axe });
+    }
+    if (chemin.length !== ligne.length) return;
+    var n = chemin.length, deb = chemin[0], fin = chemin[n - 1];
+    function surCase(l, c) { return l.filter(function (po) { return po.x === c.x && po.y === c.y; }); }
+    var av = surCase(puits, fin).length + surCase(sources, deb).length, ar = surCase(puits, deb).length + surCase(sources, fin).length;
+    var pas = [];   // sens de chaque pas du chemin (de deb vers fin)
+    for (i = 0; i < n - 1; i++) pas.push(dirDe(chemin[i].x, chemin[i].y, chemin[i + 1].x, chemin[i + 1].y));
+    if (av === ar) {                                    // aucune machine ne tranche : on garde le sens que la plupart des cases ont déjà
+      var vote = 0;
+      for (i = 0; i < n - 1; i++) { var d0 = m.tapis[cle(chemin[i].x, chemin[i].y)].dir; if (d0 === pas[i]) vote++; else if (d0 === (dirDe(chemin[i + 1].x, chemin[i + 1].y, chemin[i].x, chemin[i].y))) vote--; }
+      av = vote >= 0 ? 1 : 0; ar = 1 - av;
+    }
+    var avant = av > ar, k;
+    for (i = 0; i < n; i++) {
+      var c = chemin[avant ? i : n - 1 - i], suiv = chemin[avant ? i + 1 : n - 2 - i], d;
+      if (suiv && (avant ? i < n - 1 : i < n - 1)) d = dirDe(c.x, c.y, suiv.x, suiv.y);
+      else {                                            // dernière case : vers la machine qui reçoit, sinon tout droit
+        var po = surCase(puits, c)[0];
+        if (po) d = po.d;
+        else { var pr = chemin[avant ? n - 2 : 1]; d = dirDe(pr.x, pr.y, c.x, c.y); }
+      }
+      m.tapis[cle(c.x, c.y)].dir = d;
+    }
+  }
+
   function orienter(m) {
     var vu = {}, k, p;
     for (k in m.tapis) {
@@ -497,6 +536,7 @@
             if (!c.fils) regle(c.x, c.y, c.pere ? c.d : (c.d + 2) % 4);
           });
         }
+        uniformiser(m, ligne, sources, puits);
       }
     }
   }
@@ -552,7 +592,7 @@
     if (!aimantActif) return;
     var cases = tr.pile.filter(function (p) { return m.tapis[cle(p.x, p.y)]; });
     if (cases.length < 1) return;
-    var attaches = [];
+    var attaches = [], ajoutes = {};
     cases.forEach(function (p) { machinesAutour(m, p.x, p.y).forEach(function (b) { if (attaches.indexOf(b) < 0) attaches.push(b); }); });
     var dans = {}; cases.forEach(function (p) { dans[cle(p.x, p.y)] = 1; });
     // les deux bouts : (case, direction vers l'extérieur de la ligne)
@@ -561,12 +601,17 @@
     if (cases.length >= 2) {
       var av = cases[cases.length - 2], ap = cases[1];
       bouts.push({ p: dernier, d: dirDe(av.x, av.y, dernier.x, dernier.y) });
-      bouts.push({ p: premier, d: dirDe(ap.x, ap.y, premier.x, premier.y) >= 0 ? (dirDe(ap.x, ap.y, premier.x, premier.y)) : -1 });
-    } else bouts.push({ p: dernier, d: -1 });
+    }   // seul le bout où le doigt s'est arrêté est prolongé, et tout droit : jamais de tapis que l'on n'a pas voulu
     bouts.forEach(function (bo) {
+      // machines déjà touchées par la ligne (y compris par le premier bout prolongé) : un second bout ne doit pas rejoindre la même
+      attaches = [];
+      tr.pile.forEach(function (p) { if (m.tapis[cle(p.x, p.y)]) machinesAutour(m, p.x, p.y).forEach(function (bb) { if (attaches.indexOf(bb) < 0) attaches.push(bb); }); });
+      Object.keys(ajoutes).forEach(function (k) { var p = k.split(','); machinesAutour(m, +p[0], +p[1]).forEach(function (bb) { if (attaches.indexOf(bb) < 0) attaches.push(bb); }); });
       var X = bo.p, out = bo.d;
       // déjà contre une machine qui va avec la ligne, ou contre une machine tout court : rien à faire
       if (machinesAutour(m, X.x, X.y).length) return;
+      // déjà contre une autre ligne : c'est un raccord (lierExtremites), pas un bout libre à prolonger
+      for (var dv = 0; dv < 4; dv++) { var nv = m.tapis[cle(X.x + DIRS[dv][0], X.y + DIRS[dv][1])]; if (nv && !dans[cle(X.x + DIRS[dv][0], X.y + DIRS[dv][1])] && !ajoutes[cle(X.x + DIRS[dv][0], X.y + DIRS[dv][1])]) return; }
       var file = [{ x: X.x, y: X.y, prof: 0, pere: null, d: -1 }], vu = {}, trouve = null, i = 0;
       vu[cle(X.x, X.y)] = 1;
       while (i < file.length && !trouve) {
@@ -578,9 +623,8 @@
           if (ms.length) { trouve = c; break; }
         }
         if (c.prof >= PORTEE_AIMANT) continue;
-        var ordre = [0, 1, 2, 3];
-        if (out >= 0 && c.prof === 0) ordre = [out].concat(ordre.filter(function (e) { return e !== out; }));
-        for (var k = 0; k < 4; k++) {
+        var ordre = out >= 0 ? [out] : [];
+        for (var k = 0; k < ordre.length; k++) {
           var d = ordre[k], nx = c.x + DIRS[d][0], ny = c.y + DIRS[d][1];
           if (vu[cle(nx, ny)] || genre(m, nx, ny) !== 'vide') continue;
           vu[cle(nx, ny)] = 1; file.push({ x: nx, y: ny, prof: c.prof + 1, pere: c, d: d });
@@ -591,7 +635,7 @@
       var prec = X;
       chemin.forEach(function (q) {
         poserTapis(m, prec.x, prec.y, q.d); poserTapis(m, q.x, q.y, q.d);
-        lier(m, prec.x, prec.y, q.x, q.y); prec = q;
+        lier(m, prec.x, prec.y, q.x, q.y); ajoutes[cle(q.x, q.y)] = 1; prec = q;
       });
     });
   }
