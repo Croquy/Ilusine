@@ -19,24 +19,38 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:600 1
   overflow:hidden;overscroll-behavior:none}
 #app{display:flex;margin:0 auto;flex-direction:column;width:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background:radial-gradient(ellipse at top,#1a1235 0%,var(--bg) 60%)}
-#haut{flex:none;padding:10px 14px 4px;min-height:74px}
+#haut{flex:none;padding:10px 14px 6px}
 #parole{display:flex;gap:8px;align-items:flex-start;min-height:38px}
 #parole b{flex:none;font:400 18px/1 Matemasie,Quicksand,sans-serif;color:var(--pink);padding-top:2px}
 #texte{color:var(--text)}
-#barre{margin-top:8px;height:8px;border-radius:8px;background:var(--surface-2);overflow:hidden}
-#barre i{display:block;height:100%;width:0;border-radius:8px;background:linear-gradient(90deg,var(--purple),var(--pink),var(--cyan));transition:width .25s}
-#compte{margin-top:4px;color:var(--text-dim);font-size:12px;display:flex;justify-content:space-between}
+#ligne2{display:flex;align-items:center;gap:10px;margin-top:2px}
+#compte{flex:1;color:var(--text-mid);font-size:12px;line-height:1.3}
+#compte b{display:block;color:var(--text);font-size:13px}
+#tube{position:relative;flex:none;width:176px;aspect-ratio:220/66}
+#tube img{position:absolute;inset:0;width:100%;height:100%}
+#tube i{position:absolute;left:13.2%;top:28.8%;height:45.5%;width:0;max-width:74.5%;border-radius:3px;transition:width .25s;
+  background:linear-gradient(#ff9bd6,#d64aa0 55%,#a02f78);box-shadow:0 0 6px rgba(255,121,198,.35)}
+#tube s{position:absolute;left:13.2%;top:28.8%;width:74.5%;height:45.5%;border-radius:3px;pointer-events:none;
+  background:repeating-linear-gradient(90deg,transparent 0 7px,rgba(255,255,255,.16) 7px 8px),linear-gradient(rgba(255,255,255,.14),transparent 45%)}
 #zone{position:relative;flex:1;min-height:0}
 #toile{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 #aide{position:absolute;left:12px;right:12px;bottom:8px;text-align:center;color:var(--cyan);background:rgba(26,21,48,.92);border:1px solid var(--border);
   border-radius:14px;padding:8px 12px;font-size:13px;pointer-events:none}
-#bas{flex:none;display:flex;gap:8px;justify-content:space-between;align-items:center;padding:8px 14px 10px}
+#radar{position:absolute;left:10px;bottom:10px;width:54px;height:54px;padding:0;border:0;background:none;display:block}
+#radar img{width:100%;height:100%;display:block}
+#bas{flex:none;display:flex;justify-content:space-around;align-items:flex-start;padding:6px 8px 8px;background:linear-gradient(#0d0a1a00,#0d0a1a 40%)}
+.bt{width:74px;padding:0;border:0;background:none;height:auto;flex-direction:column;gap:2px;color:var(--text-mid);font-size:11px;position:relative;display:flex;align-items:center}
+.bt img{width:56px;height:58px;object-fit:contain;display:block;filter:saturate(.55) brightness(.85)}
+.bt.actif img{filter:none}
+.bt.actif{color:var(--text)}
+.bt.bientot img{filter:grayscale(1) brightness(.6)}
 button{font:700 14px/18px Quicksand,sans-serif;color:var(--text);background:var(--purple-light);border:1px solid var(--purple);border-radius:10px;
   height:40px;padding:0 14px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;touch-action:manipulation}
 button:active{background:rgba(189,147,249,.34)}
 button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .icone{width:40px;padding:0;justify-content:center}
-#vers{color:var(--text-dim);font-size:11px}
+.bt:active{background:none}
+#vers{color:var(--text-dim);font-size:11px;text-align:center}
 #reglages{position:fixed;inset:0;background:rgba(13,10,26,.82);display:none;align-items:center;justify-content:center;padding:18px;z-index:5}
 #reglages.ouvert{display:flex}
 #fenetre{position:relative;width:100%;max-width:340px;background:var(--surface);border:1px solid var(--border);border-radius:24px;padding:20px 18px 16px;
@@ -51,18 +65,21 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;s
 <div id="app">
   <div id="haut">
     <div id="parole"><b>Hub</b><span id="texte"></span></div>
-    <div id="barre"><i></i></div>
-    <div id="compte"><span id="cmd"></span><span id="prog"></span></div>
+    <div id="ligne2">
+      <div id="compte"><b id="cmd"></b><span id="prog"></span></div>
+      <div id="tube"><img src="img/tube-vide.webp" alt=""><i></i><s></s></div>
+    </div>
   </div>
   <div id="zone">
     <canvas id="toile"></canvas>
     <div id="aide" hidden></div>
+    <button id="radar" aria-label="Recentrer la carte"><img src="img/radar.webp" alt=""></button>
   </div>
   <div id="bas">
-    <button id="bt-maj" class="icone" aria-label="Recharger la dernière version"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg></button>
-    <button id="bt-centre" class="icone" aria-label="Recentrer la carte"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
-    <span id="vers"></span>
-    <button id="bt-reg"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Réglages</button>
+    <button class="bt actif" id="bt-tapis"><img src="img/btn-tapis.webp" alt="">Tapis</button>
+    <button class="bt" id="bt-gomme"><img src="img/btn-gomme.webp" alt="">Gomme</button>
+    <button class="bt bientot" id="bt-construire"><img src="img/btn-construire.webp" alt="">Construire</button>
+    <button class="bt" id="bt-reg"><img src="img/btn-reglages.webp" alt="">Réglages</button>
   </div>
 </div>
 <div id="reglages">
@@ -71,13 +88,15 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;s
     <h2>Réglages</h2>
     <button id="bt-vib"></button>
     <button id="bt-eco"></button>
+    <button id="bt-maj"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>Recharger la dernière version</button>
     <button id="bt-vider" class="danger">Tout effacer</button>
+    <p id="vers"></p>
     <p>Pas de son dans ce prototype. Touche un tapis sans bouger pour l'enlever.</p>
   </div>
 </div>
 <script src="jeu-mobile.js"></script>
 <script src="pwa.js"></script>
-<script src="logique.js?v=0.2.2"></script>
-<script src="jeu.js?v=0.2.2"></script>
+<script src="logique.js?v=0.3.0"></script>
+<script src="jeu.js?v=0.3.0"></script>
 </body>
 </html>

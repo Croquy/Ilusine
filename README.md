@@ -3,9 +3,10 @@
 Jeu mobile d'automatisation (PWA, portrait) : on trace des tapis au doigt pour amener du bois à la scierie, puis des planches au Hub.
 Dossier de jeu : https://claude.ai/artifact/8conrhdooBDkwaACpfszXk
 
-## État : prototype 0.2.0 (la Prairie seulement, rendu réaliste)
+## État : prototype 0.3.0 (la Prairie seulement, rendu réaliste)
 Question du proto : est-ce agréable de tracer des tapis au doigt ? (Élise : oui, validé sur téléphone avec la v0.1.)
-- Un doigt trace (abatteuse -> scierie -> pont vers le Hub, en haut). Deux doigts : déplacer et zoomer. Bouton viseur : recentrer.
+- Barre du bas en métal : Tapis, Gomme (efface en glissant), Construire (bientôt), Réglages. Viseur : recentrer.
+- Un doigt trace (abatteuse -> scierie -> pont vers le Hub, en haut). Deux doigts : déplacer et zoomer.
 - Toucher un tapis sans bouger l'enlève ; revenir en arrière pendant un tracé défait la dernière case.
 - Carte de 12 x 16 cases ; à zoom 1, 7 cases en largeur (taille de case de la v0.1).
 - Pas encore : pierre, moulin, autres îles, intro, production appli fermée, son.
