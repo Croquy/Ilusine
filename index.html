@@ -19,29 +19,37 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:600 1
   overflow:hidden;overscroll-behavior:none}
 #app{display:flex;margin:0 auto;flex-direction:column;width:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background:radial-gradient(ellipse at top,#1a1235 0%,var(--bg) 60%)}
-#haut{flex:none;padding:8px 14px 4px}
-#parole{display:flex;gap:10px;align-items:center;min-height:68px}
-#portrait{position:relative;flex:none;width:64px;height:64px;border-radius:10px;overflow:hidden;border:2px solid #6a7078;
-  box-shadow:0 0 0 1px #14161a,0 0 10px rgba(120,225,255,.25),inset 0 0 12px rgba(0,0,0,.6);background:#1c2026}
-#portrait img{width:100%;height:100%;display:block;object-fit:cover;filter:saturate(.8) contrast(1.08) brightness(.95) sepia(.12)}
-#portrait u{position:absolute;inset:0;pointer-events:none;
-  background:repeating-linear-gradient(0deg,rgba(0,0,0,.22) 0 1px,transparent 1px 3px),radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55));
-  mix-blend-mode:multiply}
-#portrait::after{content:"";position:absolute;left:0;right:0;height:14px;top:-14px;background:linear-gradient(transparent,rgba(160,235,255,.16),transparent);
-  animation:balayage 3.2s linear infinite;pointer-events:none}
-@keyframes balayage{to{top:100%}}
-#portrait.gresille img{animation:gresille .35s steps(2) 1}
-@keyframes gresille{0%{transform:translateX(-3px);filter:brightness(1.8) contrast(1.6) hue-rotate(40deg)}35%{transform:translateX(3px);opacity:.5}70%{transform:translateX(-1px);filter:brightness(1.3)}100%{transform:none}}
-#portrait.tremble img{animation:tremble .09s linear infinite}
+[hidden]{display:none!important}
+#haut{flex:none;padding:6px 10px 4px}
+#rappel{width:100%;height:34px;border-radius:12px;padding:0 10px 0 5px;gap:8px;display:flex;align-items:center;background:rgba(26,21,48,.85);position:relative;
+  border:1px solid var(--border);color:var(--text);font:700 13px/1 Quicksand,sans-serif;text-align:left}
+#rappel img{flex:none;width:26px;height:26px;border-radius:7px;object-fit:cover;border:1px solid #6a7078}
+#rap-texte{flex:none;white-space:nowrap}
+#rap-barre{flex:1;height:7px;border-radius:4px;background:#0b0916;border:1px solid rgba(255,255,255,.12);overflow:hidden;min-width:30px}
+#rap-barre i{display:block;height:100%;width:0;background:linear-gradient(#ff9bd6,#d64aa0);transition:width .25s}
+#pastille{position:absolute;right:-5px;top:-7px;min-width:19px;height:19px;border-radius:10px;background:var(--pink);color:#1a0b14;font:700 11px/19px Quicksand,sans-serif;text-align:center;font-style:normal;padding:0 5px;box-shadow:0 0 8px rgba(255,121,198,.6)}
+#popup{position:absolute;left:10px;right:10px;top:8px;z-index:4;display:flex;gap:10px;align-items:center;padding:8px 10px;border-radius:14px;
+  background:rgba(22,18,40,.96);border:1px solid #6a7078;box-shadow:0 6px 18px rgba(0,0,0,.5),0 0 10px rgba(120,225,255,.25);animation:entre .25s ease-out}
+@keyframes entre{from{transform:translateY(-16px);opacity:0}}
+#popup img{flex:none;width:46px;height:46px;border-radius:9px;object-fit:cover;border:2px solid #6a7078}
+#popup.tremble img{animation:tremble .09s linear 8}
+#popup b{display:block;font:700 11px/1.2 Quicksand,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7fdcff}
+#popup span{display:block;font-size:13px;line-height:1.3}
 @keyframes tremble{0%{transform:translate(-1.6px,.8px) rotate(-.6deg)}50%{transform:translate(1.6px,-.8px) rotate(.6deg)}100%{transform:translate(-1px,-1px) rotate(-.3deg)}}
-#bulle{flex:1;min-width:0}
-#nom{display:block;font:700 11px/1.2 Quicksand,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7fdcff;margin-bottom:2px}
-#nom::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#7fdcff;margin-right:6px;box-shadow:0 0 6px #7fdcff;vertical-align:1px}
-#texte{color:var(--text)}
-#ligne2{display:flex;align-items:center;gap:10px;margin-top:2px}
-#compte{flex:1;color:var(--text-mid);font-size:12px;line-height:1.3}
-#compte b{display:block;color:var(--text);font-size:13px}
-#tube{position:relative;flex:none;width:160px;aspect-ratio:220/66}
+#panneau{position:absolute;inset:6px 8px 6px;z-index:3;display:flex;flex-direction:column;background:rgba(18,15,34,.97);border:1px solid #6a7078;border-radius:16px;
+  box-shadow:0 10px 30px rgba(0,0,0,.6);overflow:hidden}
+#pan-tete{flex:none;display:flex;align-items:center;justify-content:space-between;padding:8px 8px 4px 14px}
+#pan-tete b{font:400 18px/1 Matemasie,Quicksand,sans-serif;color:var(--pink)}
+#pan-objectif{flex:none;padding:4px 14px 10px;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:4px}
+#cmd{font-size:14px}
+#prog{color:var(--text-mid);font-size:12px;line-height:1.5}
+#pan-liste{flex:1;min-height:0;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:10px;-webkit-user-select:text;user-select:text}
+.msg{display:flex;gap:8px;align-items:flex-end;max-width:92%}
+.msg img{flex:none;width:38px;height:38px;border-radius:9px;object-fit:cover;border:2px solid #6a7078}
+.msg div{background:var(--surface-2);border:1px solid var(--border);border-radius:14px 14px 14px 4px;padding:7px 10px;font-size:13px;line-height:1.35}
+.msg small{display:block;font:700 10px/1.2 Quicksand,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#7fdcff;margin-bottom:2px}
+.msg.neuf div{border-color:var(--pink)}
+#tube{position:relative;flex:none;width:200px;max-width:100%;aspect-ratio:220/66}
 #tube img{position:absolute;inset:0;width:100%;height:100%}
 #tube i{position:absolute;left:13.2%;top:28.8%;height:45.5%;width:0;max-width:74.5%;border-radius:3px;transition:width .25s;
   background:linear-gradient(#ff9bd6,#d64aa0 55%,#a02f78);box-shadow:0 0 6px rgba(255,121,198,.35)}
@@ -88,18 +96,26 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;s
 <body>
 <div id="app">
   <div id="haut">
-    <div id="parole">
-      <div id="portrait"><img id="visage" src="img/gaspard-neutre.webp" alt=""><u></u></div>
-      <div id="bulle"><b id="nom">Gaspard</b><span id="texte"></span></div>
-    </div>
-    <div id="ligne2">
-      <div id="compte"><b id="cmd"></b><span id="prog"></span></div>
-      <div id="tube"><img src="img/tube-vide.webp" alt=""><i></i><s></s></div>
-    </div>
+    <button id="rappel" aria-label="Objectifs et messages du Hub">
+      <img id="rap-visage" src="img/gaspard-neutre.webp" alt="">
+      <span id="rap-texte"></span>
+      <span id="rap-barre"><i></i></span>
+      <em id="pastille" hidden>0</em>
+    </button>
   </div>
   <div id="zone">
     <canvas id="toile"></canvas>
     <div id="aide" hidden></div>
+    <div id="popup" hidden><img id="pop-visage" src="img/gaspard-neutre.webp" alt=""><div><b id="pop-nom"></b><span id="pop-texte"></span></div></div>
+    <div id="panneau" hidden>
+      <div id="pan-tete"><b>Hub</b><button id="pan-x" class="icone" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div id="pan-objectif">
+        <b id="cmd"></b>
+        <div id="prog"></div>
+        <div id="tube"><img src="img/tube-vide.webp" alt=""><i></i><s></s></div>
+      </div>
+      <div id="pan-liste"></div>
+    </div>
     <button id="radar" aria-label="Recentrer la carte"><img src="img/radar.webp" alt=""></button>
   </div>
   <div id="palette" hidden></div>
@@ -125,7 +141,7 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;s
 </div>
 <script src="jeu-mobile.js"></script>
 <script src="pwa.js"></script>
-<script src="logique.js?v=0.5.1"></script>
-<script src="jeu.js?v=0.5.1"></script>
+<script src="logique.js?v=0.6.0"></script>
+<script src="jeu.js?v=0.6.0"></script>
 </body>
 </html>
