@@ -215,13 +215,13 @@
       var avant = m.tapis[cle(x, y)];
       m.tapis[cle(x, y)] = { dir: 0, items: [], kind: type, l: avant ? avant.l : 0 };
       for (var dd = 0; dd < 4; dd++) lier(m, x, y, x + DIRS[dd][0], y + DIRS[dd][1]);   // un nœud se raccorde à tous les tapis qui le touchent
-      orienter(m);
+      joindre(m); orienter(m);
       return m.tapis[cle(x, y)];
     }
     var d = dims(type, rot || 0), b = { type: type, x: x, y: y, w: d[0], h: d[1], rot: rot || 0, t: 0 };
     if (type === 'scierie') { b.stock = 0; b.sortie = 0; b.actif = false; }
     m.bat.push(b);
-    orienter(m);
+    joindre(m); orienter(m);
     return b;
   }
   // Ce qui se trouve en (x, y) et qu'on peut ramasser : un bâtiment construit ou un nœud de tapis. Le Hub et le pont sont fixes.
@@ -244,7 +244,7 @@
   }
   function poserTapis(m, x, y, dir) {
     var t = m.tapis[cle(x, y)];
-    if (t) { if (!t.fixe && !t.kind) t.dir = dir; } else m.tapis[cle(x, y)] = { dir: dir, items: [], l: 0 };
+    if (t) { if (!t.kind) { t.dir = dir; t.fixe = false; t.nrot = 0; } } else m.tapis[cle(x, y)] = { dir: dir, items: [], l: 0 };
   }
   // Deux cases de tapis tracées à la suite sont « liées » : c'est ce qui dit quelles cases forment une même ligne (bit d = lien vers la direction d).
   function lier(m, x1, y1, x2, y2) {
@@ -261,12 +261,45 @@
     }
     delete m.tapis[cle(x, y)];
   }
-  // Toucher un tapis avec « Tourner » : quart de tour, et le sens est alors choisi à la main (l'automatisme n'y touche plus).
-  function tournerTapis(m, x, y) {
+  function nbLiens(t) { var n = 0; for (var d = 0; d < 4; d++) if (t.l & (1 << d)) n++; return n; }
+  // Raccorde les bouts de tapis qui se touchent, tracés en plusieurs fois et dans n'importe quel ordre :
+  // - un bout de tapis qui pointe vers un autre tapis (ou en reçoit) est relié à lui ;
+  // - deux bouts de ligne qui se prolongent l'un l'autre en ligne droite sont reliés ;
+  // - un bout posé contre une jonction ou un croisement est relié à lui.
+  function joindre(m) {
+    for (var k in m.tapis) {
+      var p = k.split(','), x = +p[0], y = +p[1], a = m.tapis[k];
+      for (var d = 0; d < 4; d++) {
+        if (a.l & (1 << d)) continue;
+        var nx = x + DIRS[d][0], ny = y + DIRS[d][1], b = m.tapis[cle(nx, ny)];
+        if (!b) continue;
+        if (a.kind && b.kind) continue;
+        var bout = function (t) { return t.kind || nbLiens(t) <= 1; };
+        var lien = false;
+        if (a.kind || b.kind) lien = bout(a.kind ? b : a);
+        else if (bout(a) && a.dir === d) lien = true;                       // a pointe vers b
+        else if (bout(b) && b.dir === (d + 2) % 4) lien = true;             // b pointe vers a
+        else if (bout(a) && bout(b)) {                                      // se prolongent en ligne droite
+          var ouvert = function (t, vers) {                                  // `vers` : direction qu'on voudrait prendre depuis t
+            for (var e = 0; e < 4; e++) if (t.l & (1 << e)) return ((e + 2) % 4) === vers;
+            return true;                                                     // case seule : tous les sens vont
+          };
+          lien = ouvert(a, d) || ouvert(b, (d + 2) % 4);          // au moins un des deux va tout droit (sinon : deux lignes parallèles)
+        }
+        if (lien) lier(m, x, y, nx, ny);
+      }
+    }
+  }
+  // Toucher un tapis avec « Tourner » : quatre quarts de tour à la main, puis le tapis redevient automatique.
+  function tournerTapisAuto(m, x, y) {
     var t = m.tapis[cle(x, y)];
     if (!t || t.kind) return false;
+    t.nrot = (t.nrot || 0) + 1;
+    if (t.nrot >= 4) { t.nrot = 0; t.fixe = false; orienter(m); return true; }
     t.dir = (t.dir + 1) % 4; t.fixe = true; return true;
   }
+  // Toucher un tapis avec « Tourner » : quart de tour, et le sens est alors choisi à la main (l'automatisme n'y touche plus).
+  function tournerTapis(m, x, y) { return tournerTapisAuto(m, x, y); }
 
   // ---- Sens automatique : le tapis roule d'une sortie de machine vers une entrée, quel que soit le sens du tracé ----
   // Ce que chaque machine produit et accepte (pour ajouter une machine ou une recette : une ligne ici).
@@ -407,7 +440,7 @@
   // Lever le doigt : un simple toucher sur un tapis l'enlève.
   function finTrace(m, tr) {
     if (tr && !tr.bouge && tr.depart === 'tapis') enleverTapis(m, tr.x, tr.y);
-    else if (tr && tr.bouge) orienter(m);
+    else if (tr && tr.bouge) { joindre(m); orienter(m); }
   }
   // Va de la case du doigt à la nouvelle, une case à la fois (le doigt peut en sauter).
   function deplacerTrace(m, tr, cx, cy) {
@@ -458,7 +491,7 @@
   var L = {
     DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, maj: maj, genre: genre, batAt: batAt, total: total, cle: cle,
     debutTrace: debutTrace, pasTrace: pasTrace, deplacerTrace: deplacerTrace, finTrace: finTrace, enleverTapis: enleverTapis,
-    poserTapis: poserTapis, tournerTapis: tournerTapis, orienter: orienter, lier: lier, exporter: exporter, importer: importer, sorties: sorties,
+    poserTapis: poserTapis, ES: ES, genreCase: genre, tournerTapis: tournerTapis, joindre: joindre, orienter: orienter, lier: lier, exporter: exporter, importer: importer, sorties: sorties,
     CATALOGUE: CATALOGUE, dims: dims, disponible: disponible, peutConstruire: peutConstruire, construire: construire, ramassable: ramassable, retirer: retirer
   };
   if (typeof module !== 'undefined') module.exports = L;
