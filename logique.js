@@ -13,25 +13,25 @@
   function total(i) { return i < COMMANDES.length ? COMMANDES[i] : 60 + (i - COMMANDES.length + 1) * 20; }
   function cle(x, y) { return x + ',' + y; }
 
-  // Ajuster ici pour changer la carte : tout le reste (dessin, tracé) s'en sert.
+  // Ajuster ici pour changer la carte : tout le reste (dessin, tracé) s'en sert. 12 cases sur 16.
   function creerMonde() {
     var m = {
-      w: 7, h: 11, temps: 0, bat: [], tapis: {}, decor: {}, events: [],
+      w: 12, h: 16, temps: 0, bat: [], tapis: {}, decor: {}, events: [],
       hub: { idx: 0, livre: 0, total: total(0), livreTotal: 0, mange: 0, refus: 0 },
       stats: { bois: 0, planches: 0 }
     };
-    // Le Hub et la mer autour de lui (haut de l'écran), le pont tout en bas du Hub.
     var x, y;
-    for (y = 0; y < 2; y++) for (x = 0; x < m.w; x++) m.decor[cle(x, y)] = 'mer';
-    m.bat.push({ type: 'hub', x: 2, y: 0, w: 3, h: 2 });
-    m.bat.push({ type: 'pont', x: 3, y: 2, w: 1, h: 1 });
-    // Prairie : une lisière d'arbres à gauche (avec trois bûcherons), un lac, deux cristaux.
-    for (y = 2; y < m.h; y++) m.decor[cle(0, y)] = 'arbre';
-    [3, 6, 9].forEach(function (yy) { delete m.decor[cle(0, yy)]; m.bat.push({ type: 'bucheron', x: 0, y: yy, w: 1, h: 1, t: Math.random() * 1.5 }); });
-    for (y = 6; y < 8; y++) for (x = 2; x < 4; x++) m.decor[cle(x, y)] = 'lac';
-    m.decor[cle(6, 9)] = 'cristal';
-    m.decor[cle(5, 3)] = 'cristal';
-    m.bat.push({ type: 'scierie', x: 4, y: 5, w: 2, h: 2, stock: 0, t: 0, sortie: 0, actif: false });
+    // Les cases bloquées suivent le décor de img/ile.webp (12 x 16 cases) : forêt à gauche, rochers à droite, lac en bas.
+    m.bat.push({ type: 'hub', x: 4, y: 0, w: 3, h: 3 });
+    m.bat.push({ type: 'pont', x: 5, y: 3, w: 1, h: 1 });
+    for (y = 0; y < m.h; y++) { m.decor[cle(0, y)] = 'arbre'; m.decor[cle(1, y)] = 'arbre'; }
+    for (y = 0; y < 2; y++) for (x = 8; x < m.w; x++) m.decor[cle(x, y)] = 'roc';
+    for (y = 2; y < 11; y++) { m.decor[cle(11, y)] = 'roc'; if (y > 2) m.decor[cle(10, y)] = 'roc'; }
+    for (x = 0; x < 8; x++) m.decor[cle(x, 15)] = 'arbre';
+    for (x = 2; x < 4; x++) m.decor[cle(x, 14)] = 'arbre';
+    for (y = 12; y < 15; y++) for (x = 7; x < 11; x++) m.decor[cle(x, y)] = 'lac';
+    [5, 7, 9].forEach(function (yy) { m.bat.push({ type: 'bucheron', x: 2, y: yy, w: 2, h: 1, t: Math.random() * 1.5 }); });
+    m.bat.push({ type: 'scierie', x: 6, y: 9, w: 3, h: 2, stock: 0, t: 0, sortie: 0, actif: false });
     return m;
   }
 
