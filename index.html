@@ -14,7 +14,7 @@
 @font-face{font-family:Matemasie;src:url(polices/matemasie-latin-400-normal.woff2) format("woff2")}
 :root{--bg:#0d0a1a;--surface:#1a1530;--surface-2:#221c3d;--border:rgba(189,147,249,.18);--text:#f1eefc;--text-mid:#c9c2e0;--text-dim:#8b84a8;
   --purple:#bd93f9;--purple-light:rgba(189,147,249,.18);--pink:#ff79c6;--cyan:#8be9fd;--mint:#98fbca}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+*{box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:600 14px/1.35 Quicksand,"Segoe UI",system-ui,sans-serif;
   overflow:hidden;overscroll-behavior:none}
 #app{display:flex;margin:0 auto;flex-direction:column;width:100%;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
@@ -36,6 +36,15 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:600 1
 #toile{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 #aide{position:absolute;left:12px;right:12px;bottom:8px;text-align:center;color:var(--cyan);background:rgba(26,21,48,.92);border:1px solid var(--border);
   border-radius:14px;padding:8px 12px;font-size:13px;pointer-events:none}
+#palette{flex:none;margin:0 8px 2px;background:rgba(18,15,32,.94);border:1px solid var(--border);border-radius:16px;padding:6px;
+  display:flex;gap:6px;align-items:stretch;overflow-x:auto}
+#palette[hidden]{display:none}
+#palette .carte{flex:none;width:82px;height:auto;padding:4px 2px 5px;flex-direction:column;gap:2px;border-radius:12px;background:var(--surface-2);border:1px solid var(--border);font-size:11px;line-height:1.15;text-align:center;display:flex;align-items:center}
+#palette .carte img{width:54px;height:40px;object-fit:contain}
+#palette .carte.sel{border-color:var(--cyan);background:rgba(139,233,253,.14)}
+#palette .carte.verrou{opacity:.45}
+#palette .carte small{color:var(--text-dim);font-size:10px}
+#palette .tourner{flex:none;width:64px;height:auto;flex-direction:column;justify-content:center;font-size:11px;text-align:center}
 #radar{position:absolute;left:10px;bottom:10px;width:54px;height:54px;padding:0;border:0;background:none;display:block}
 #radar img{width:100%;height:100%;display:block}
 #bas{flex:none;display:flex;justify-content:space-around;align-items:flex-start;padding:6px 8px 8px;background:linear-gradient(#0d0a1a00,#0d0a1a 40%)}
@@ -75,10 +84,11 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;s
     <div id="aide" hidden></div>
     <button id="radar" aria-label="Recentrer la carte"><img src="img/radar.webp" alt=""></button>
   </div>
+  <div id="palette" hidden></div>
   <div id="bas">
     <button class="bt actif" id="bt-tapis"><img src="img/btn-tapis.webp" alt="">Tapis</button>
     <button class="bt" id="bt-gomme"><img src="img/btn-gomme.webp" alt="">Gomme</button>
-    <button class="bt bientot" id="bt-construire"><img src="img/btn-construire.webp" alt="">Construire</button>
+    <button class="bt" id="bt-construire"><img src="img/btn-construire.webp" alt="">Construire</button>
     <button class="bt" id="bt-reg"><img src="img/btn-reglages.webp" alt="">Réglages</button>
   </div>
 </div>
@@ -96,7 +106,7 @@ button svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;s
 </div>
 <script src="jeu-mobile.js"></script>
 <script src="pwa.js"></script>
-<script src="logique.js?v=0.3.0"></script>
-<script src="jeu.js?v=0.3.0"></script>
+<script src="logique.js?v=0.4.0"></script>
+<script src="jeu.js?v=0.4.0"></script>
 </body>
 </html>

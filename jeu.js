@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.3.0';
+const VERSION = '0.4.0';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -16,7 +16,7 @@ const reg = Jeu.reglagesSonVibration('ilusine');
 // ---- Images ----
 const MACHINE_BOIS = 'abatteuse-verte';   // l'engin qui coupe le bois : 'abatteuse-verte' ou 'abatteuse-jaune' (choix d'Élise à confirmer)
 const NOMS = ['ile', 'tapis-droit', 'tapis-virage', 'tapis-debut', 'rondin-1', 'rondin-2', 'rondin-3', 'planche-1', 'planche-2', 'planche-3',
-  'abatteuse-verte', 'abatteuse-jaune', 'scierie', 'hub', 'pont'];
+  'abatteuse-verte', 'abatteuse-jaune', 'scierie', 'hub', 'pont', 'repartiteur', 'croisement'];
 const IMG = {}; let chargees = 0;
 NOMS.forEach(n => { const i = new Image(); i.onload = () => chargees++; i.src = 'img/' + n + '.webp?v=' + VERSION; IMG[n] = i; });
 const pretes = () => chargees >= NOMS.length;
@@ -32,6 +32,7 @@ function demande() { return DEMANDES[m.hub.idx % DEMANDES.length].replace('{n}',
 function evenements() {
   m.events.splice(0).forEach(e => {
     if (e.t === 'commande') { dit(MERCIS[e.idx % MERCIS.length], 3.5); Jeu.vibre([30, 40, 30]); sale = true; }
+    else if (e.t === 'debloque') { dit('Nouveau : ' + e.ids.map(i => L.CATALOGUE[i].nom).join(', ') + ' !', 5); majPalette(); }
     else if (e.t === 'refus') dit(REFUS[Math.floor(Math.random() * REFUS.length)], 3);
     else if (e.t === 'livre') sale = true;
   });
@@ -62,25 +63,66 @@ function ajuste(premier) {
 }
 addEventListener('resize', () => ajuste(false));
 
-// ---- Doigts : un doigt trace (ou déplace la carte s'il part d'une case bloquée), deux doigts déplacent et zooment ----
+// ---- Doigts : un doigt trace / construit / gomme (ou déplace la carte s'il part d'une case bloquée), deux doigts déplacent et zooment ----
 const doigts = new Map();
 let trace = null, geste = null, panSimple = false, bloque = false, mode = 'tapis', gomme = false;
-function efface(p) { const cc = celluleDe(p); if (m.tapis[L.cle(cc.x, cc.y)]) { L.enleverTapis(m, cc.x, cc.y); sale = true; Jeu.vibre(8); } }
+let piece = null, rotC = 0, fantome = null, origine = null, deplace = false;   // mode Construire
 function pointDe(e) { const r = toile.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width * W, y: (e.clientY - r.top) / r.height * H }; }
 function celluleDe(p) { const c = cell(); return { x: Math.floor((p.x - ox) / c), y: Math.floor((p.y - oy) / c) }; }
+function efface(p) {
+  const cc = celluleDe(p), r = L.ramassable(m, cc.x, cc.y);
+  if (r) { L.retirer(m, r); sale = true; Jeu.vibre(12); return; }
+  if (!L.batAt(m, cc.x, cc.y) && m.tapis[L.cle(cc.x, cc.y)]) { L.enleverTapis(m, cc.x, cc.y); sale = true; Jeu.vibre(8); }
+}
+// Le doigt cache la case : sur écran tactile, le fantôme se place 1,4 case au-dessus du doigt.
+function ancre(p, tactile) {
+  const d = L.dims(piece, rotC), cc = celluleDe({ x: p.x, y: p.y - (tactile ? cell() * 1.4 : 0) });
+  return { x: cc.x - Math.floor((d[0] - 1) / 2), y: cc.y - Math.floor((d[1] - 1) / 2) };
+}
+function majFantome(p, e) {
+  if (!piece) return;
+  const a = ancre(p, e.pointerType !== 'mouse'), v = L.peutConstruire(m, piece, a.x, a.y, rotC);
+  const x0 = fantome ? fantome.x0 : a.x, y0 = fantome ? fantome.y0 : a.y;
+  fantome = { x: a.x, y: a.y, x0, y0, ok: v.ok, raison: v.raison, bouge: a.x !== x0 || a.y !== y0 || (fantome && fantome.bouge) };
+}
 function geste2() {
   const [a, b] = [...doigts.values()];
   return { mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, d: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)) };
+}
+function debutConstruction(p, e) {
+  if (!piece) {                                  // rien en main : on ramasse ce qu'on touche (toucher = tourner, glisser = déplacer)
+    const cc = celluleDe(p), r = L.ramassable(m, cc.x, cc.y);
+    if (!r) { panSimple = true; return; }
+    const b = r.bat;
+    origine = { type: r.type, x: b ? b.x : cc.x, y: b ? b.y : cc.y, rot: r.rot };
+    L.retirer(m, r); piece = r.type; rotC = r.rot; deplace = true; sale = true;
+  }
+  majFantome(p, e);
+}
+function finConstruction() {
+  const f = fantome;
+  if (origine && f && !f.bouge) {                // simple toucher sur une machine : quart de tour si elle tourne et si ça tient
+    const c = L.CATALOGUE[origine.type];
+    if (!(c.tourne && L.construire(m, origine.type, origine.x, origine.y, (origine.rot + 1) % 4))) L.construire(m, origine.type, origine.x, origine.y, origine.rot);
+    sale = true;
+  } else if (f && f.ok) { L.construire(m, piece, f.x, f.y, rotC); sale = true; Jeu.vibre(15); }
+  else if (origine) { L.construire(m, origine.type, origine.x, origine.y, origine.rot); sale = true; }
+  fantome = null; origine = null;
+  if (deplace) { piece = null; deplace = false; majPalette(); }
 }
 toile.addEventListener('pointerdown', e => {
   e.preventDefault();
   const p = pointDe(e); doigts.set(e.pointerId, p);
   try { toile.setPointerCapture(e.pointerId); } catch (err) { /* pointeur déjà fini : sans importance */ }
   if (doigts.size === 1 && !bloque) {
-    if (mode === 'gomme' && e.button === 0) { gomme = true; efface(p); return; }
-    const cc = celluleDe(p); trace = e.button > 0 ? null : L.debutTrace(m, cc.x, cc.y); panSimple = !trace;   // clic droit ou milieu : déplacer la carte
+    if (e.button > 0) { panSimple = true; return; }                       // clic droit ou milieu : déplacer la carte
+    if (mode === 'gomme') { gomme = true; efface(p); return; }
+    if (mode === 'construire') { debutConstruction(p, e); return; }
+    const cc = celluleDe(p); trace = L.debutTrace(m, cc.x, cc.y); panSimple = !trace;
   } else if (doigts.size === 2) {
     trace = null; panSimple = false; bloque = true; gomme = false;
+    if (deplace && origine) { L.construire(m, origine.type, origine.x, origine.y, origine.rot); piece = null; deplace = false; majPalette(); }
+    fantome = null; origine = null;
     const g = geste2(); geste = { z: z, wx: (g.mx - ox) / cell(), wy: (g.my - oy) / cell(), d: g.d };
   }
 });
@@ -93,6 +135,8 @@ toile.addEventListener('pointermove', e => {
     z = Math.min(1.8, Math.max(.5, geste.z * g.d / geste.d));
     ox = g.mx - geste.wx * cell(); oy = g.my - geste.wy * cell(); bornes();
   } else if (gomme) { efface(p);
+  } else if (fantome || (mode === 'construire' && piece && doigts.size === 1 && !panSimple)) {
+    majFantome(p, e);
   } else if (trace) {
     const evts = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
     (evts.length ? evts : [e]).forEach(ev => { const cc = celluleDe(pointDe(ev)); L.deplacerTrace(m, trace, cc.x, cc.y); });
@@ -102,9 +146,12 @@ toile.addEventListener('pointermove', e => {
 function leve(e) {
   if (!doigts.has(e.pointerId)) return;
   doigts.delete(e.pointerId);
-  if (trace && doigts.size === 0) { L.finTrace(m, trace); sale = true; }
+  if (doigts.size === 0) {
+    if (trace) { L.finTrace(m, trace); sale = true; }
+    if (mode === 'construire' && !bloque && (fantome || origine)) finConstruction(e);
+  }
   if (doigts.size < 2) geste = null;
-  if (doigts.size === 0) { trace = null; panSimple = false; bloque = false; gomme = false; }
+  if (doigts.size === 0) { trace = null; panSimple = false; bloque = false; gomme = false; fantome = null; }
 }
 // Souris : la molette zoome autour du curseur
 toile.addEventListener('wheel', e => {
@@ -126,7 +173,8 @@ function forme(x, y, b) {
   let ent = -1;
   for (let d = 0; d < 4; d++) {
     const v = m.tapis[L.cle(x - D[d][0], y - D[d][1])];
-    if (v && v.dir === d) { if (ent < 0 || d === b.dir) ent = d; }
+    const alim = v && ((!v.kind && v.dir === d) || v.kind === 'jonction' || (v.kind === 'croisement' && d === b.dir));
+    if (alim) { if (ent < 0 || d === b.dir) ent = d; }
   }
   if (ent < 0) return { type: 'debut', ent: b.dir };
   if (ent === b.dir || (ent + 2) % 4 === b.dir) return { type: 'droit', ent: b.dir };
@@ -152,11 +200,29 @@ function virage() {
   return virageImg = cv;
 }
 
+// Jonction : une plaque et un bout de tapis vers chaque voisin ; croisement : l'image du croisement.
+function dessineNoeud(x, y, b, c) {
+  const cx = ox + (x + .5) * c, cy = oy + (y + .5) * c;
+  if (b.kind === 'croisement') { ctx.drawImage(IMG.croisement, cx - c / 2, cy - c / 2, c, c); return; }
+  for (let d = 0; d < 4; d++) {
+    const nx = x + D[d][0], ny = y + D[d][1];
+    if (!(m.tapis[L.cle(nx, ny)] || L.batAt(m, nx, ny))) continue;
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(ANGLE(d)); ctx.beginPath(); ctx.rect(0, -c / 2, c / 2 + 1, c); ctx.clip();
+    ctx.drawImage(IMG['tapis-droit'], -c * .52, -c * .45, c * 1.04, c * .9); ctx.restore();
+  }
+  ctx.fillStyle = '#3a3d41'; ctx.strokeStyle = '#8b9096'; ctx.lineWidth = Math.max(1.5, c * .035);
+  ctx.beginPath(); ctx.roundRect(cx - c * .3, cy - c * .3, c * .6, c * .6, c * .1); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#9aa0a6';
+  for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { ctx.beginPath(); ctx.arc(cx + dx * c * .21, cy + dy * c * .21, c * .035, 0, 7); ctx.fill(); }
+  ctx.strokeStyle = 'rgba(255,255,255,.28)'; ctx.lineWidth = Math.max(1, c * .02); ctx.beginPath(); ctx.moveTo(cx - c * .18, cy); ctx.lineTo(cx + c * .18, cy); ctx.moveTo(cx, cy - c * .18); ctx.lineTo(cx, cy + c * .18); ctx.stroke();
+}
+
 function dessineTapis(t, c) {
   const decal = (t * L.VITESSE) % PAS;
   for (const k in m.tapis) {
     const [x, y] = k.split(',').map(Number), b = m.tapis[k];
     if ((x + 1) * c + ox < 0 || x * c + ox > W || (y + 1) * c + oy < 0 || y * c + oy > H) continue;
+    if (b.kind) { dessineNoeud(x, y, b, c); continue; }
     const f = forme(x, y, b);
     ctx.save(); ctx.translate(ox + (x + .5) * c, oy + (y + .5) * c); ctx.rotate(ANGLE(f.ent));
     if (f.type === 'virage') {
@@ -182,15 +248,29 @@ function dessineTapis(t, c) {
     ctx.restore();
   }
 }
+function dessineItem(it, px, py, ang, c) {
+  const bois = it.type === 'bois';
+  const img = bois ? IMG['rondin-' + (1 + (it.id % 3))] : IMG['planche-' + (1 + (it.id % 3))];
+  const long = c * (bois ? .45 : .42), haut = long * img.naturalHeight / img.naturalWidth;
+  ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(1.5, haut * .55, long * .5, haut * .55, 0, 0, 7); ctx.fill();
+  ctx.drawImage(img, -long / 2, -haut / 2, long, haut);
+  ctx.restore();
+}
+const angleAxe = d => (d === 0 || d === 2) ? ANGLE(d) : 0;      // une pièce posée vers la gauche se dessine comme vers la droite
 function dessineObjets(c) {
   for (const k in m.tapis) {
     const [x, y] = k.split(',').map(Number), b = m.tapis[k];
-    if (!b.items.length) continue;
+    if (!b.items.length && !(b.items2 && b.items2.length)) continue;
+    if (b.kind) {                                               // jonction : entre par un côté puis attend au centre ; croisement : tout droit
+      [b.items, b.items2 || []].forEach(l => l.forEach(it => {
+        const v = D[it.dm], r = b.kind === 'croisement' || it.t < .5 ? (it.t - .5) : 0;
+        dessineItem(it, ox + (x + .5 + v[0] * r) * c, oy + (y + .5 + v[1] * r) * c, angleAxe(it.dm), c);
+      }));
+      continue;
+    }
     const f = forme(x, y, b);
-    b.items.forEach((it, n) => {
-      const bois = it.type === 'bois';
-      const img = bois ? IMG['rondin-' + (1 + (it.id % 3))] : IMG['planche-' + (1 + (it.id % 3))];
-      const long = c * (bois ? .45 : .42), haut = long * img.naturalHeight / img.naturalWidth;
+    b.items.forEach(it => {
       let px, py, ang;
       if (f.type === 'virage') {                                // suit la courbe
         const th = -Math.PI / 2 + it.t * Math.PI / 2;
@@ -202,12 +282,9 @@ function dessineObjets(c) {
         const de = D[it.de], v = D[b.dir];
         const cx = x + .5 + (it.t < .5 ? de[0] * (it.t - .5) : v[0] * (it.t - .5));
         const cy = y + .5 + (it.t < .5 ? de[1] * (it.t - .5) : v[1] * (it.t - .5));
-        px = ox + cx * c; py = oy + cy * c; ang = (b.dir === 0 || b.dir === 2) ? ANGLE(b.dir) : 0;
+        px = ox + cx * c; py = oy + cy * c; ang = angleAxe(b.dir);
       }
-      ctx.save(); ctx.translate(px, py); ctx.rotate(ang);
-      ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.beginPath(); ctx.ellipse(1.5, haut * .55, long * .5, haut * .55, 0, 0, 7); ctx.fill();
-      ctx.drawImage(img, -long / 2, -haut / 2, long, haut);
-      ctx.restore();
+      dessineItem(it, px, py, ang, c);
     });
   }
 }
@@ -223,8 +300,11 @@ function dessineBatiments(t, c) {
     const cx = p.x + w / 2, cy = p.y + h / 2;
     if (b.type === 'bucheron') {
       const tremble = b.t > 1.9 ? Math.sin(t * 60) * .8 : 0;
-      ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 4, cy + h * .38, w * .46, h * .16, 0, 0, 7); ctx.fill();
-      dessineBatiment(IMG[MACHINE_BOIS], cx + tremble, cy, w * 1.12);
+      ctx.save(); ctx.translate(cx, cy); ctx.rotate((b.rot || 0) * Math.PI / 2);
+      const L2 = (b.rot & 1 ? h : w) * 1.12;
+      ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(4, c * .34, L2 * .42, c * .16, 0, 0, 7); ctx.fill();
+      dessineBatiment(IMG[MACHINE_BOIS], tremble, 0, L2);
+      ctx.restore();
     } else if (b.type === 'scierie') {
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 5, p.y + h * .98, w * .5, h * .14, 0, 0, 7); ctx.fill();
       const hh = dessineBatiment(IMG.scierie, cx, cy + h * .02, w * 1.12);
@@ -250,6 +330,21 @@ function dessineBatiments(t, c) {
   });
 }
 
+function dessineFantome(c) {
+  const d = L.dims(piece, rotC), x = ox + fantome.x * c, y = oy + fantome.y * c, w = d[0] * c, h = d[1] * c;
+  const cat = L.CATALOGUE[piece], img = IMG[cat.sprite], ok = fantome.ok;
+  ctx.save(); ctx.globalAlpha = .65;
+  if (piece === 'bucheron' || piece === 'scierie') {
+    ctx.translate(x + w / 2, y + h / 2); ctx.rotate(piece === 'bucheron' ? rotC * Math.PI / 2 : 0);
+    const L2 = piece === 'bucheron' ? (rotC & 1 ? h : w) * 1.12 : w * 1.12, hh = L2 * img.naturalHeight / img.naturalWidth;
+    ctx.drawImage(img, -L2 / 2, -hh / 2, L2, hh);
+  } else ctx.drawImage(img, x + c * .05, y + c * .05, c * .9, c * .9);
+  ctx.restore();
+  ctx.fillStyle = ok ? 'rgba(120,255,170,.18)' : 'rgba(255,90,90,.28)'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = ok ? 'rgba(150,255,190,.9)' : 'rgba(255,110,110,.95)'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  if (!ok && fantome.raison) { ctx.font = '700 12px Quicksand, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(fantome.raison, x + w / 2, y - 6); }
+}
+
 function dessine(t) {
   ctx.clearRect(0, 0, W, H);
   const c = cell();
@@ -257,6 +352,7 @@ function dessine(t) {
   if (!pretes()) { ctx.fillStyle = '#c9c2e0'; ctx.font = '700 14px Quicksand, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('Chargement…', W / 2, H / 2); return; }
   ctx.drawImage(IMG.ile, ox, oy, m.w * c, m.h * c);
   dessineTapis(t, c); dessineObjets(c); dessineBatiments(t, c);
+  if (fantome && piece) dessineFantome(c);
   if (trace) {                                               // case sous le doigt
     const x = ox + trace.x * c, y = oy + trace.y * c;
     ctx.strokeStyle = 'rgba(255,255,255,.7)'; ctx.lineWidth = 2; ctx.strokeRect(x + 1, y + 1, c - 2, c - 2);
@@ -275,12 +371,16 @@ function interface_() {
     $('cmd').textContent = 'Commande ' + (h.idx + 1); $('prog').textContent = prog; derProg = prog;
   }
   let aide = '';
+  const aBois = m.bat.some(x => x.type === 'bucheron'), aScie = m.bat.some(x => x.type === 'scierie');
   if (h.livreTotal === 0) {
-    if (!Object.keys(m.tapis).length) aide = 'Glisse ton doigt d\'une abatteuse jusqu\'à la scierie. Deux doigts : déplacer et zoomer. Gomme : efface en glissant.';
+    if (!aBois) aide = mode === 'construire' ? 'Choisis l\'abatteuse, glisse-la jusqu\'à la forêt (à gauche) et relâche.' : 'Touche Construire, prends une abatteuse et pose-la contre les arbres.';
+    else if (!aScie) aide = 'Construis maintenant une scierie, n\'importe où dans la clairière.';
+    else if (!Object.keys(m.tapis).length) aide = 'Mode Tapis : glisse ton doigt de l\'abatteuse jusqu\'à la scierie.';
     else if (m.stats.bois === 0) aide = 'Continue jusqu\'à la scierie : le tapis doit pointer vers elle.';
     else if (m.stats.planches === 0) aide = 'Le bois arrive. Les planches vont sortir.';
     else aide = 'Trace maintenant de la scierie jusqu\'au pont, vers le Hub.';
   }
+  if (mode === 'construire' && piece && !aide) aide = 'Glisse sur la carte, relâche pour poser. Touche une machine pour la tourner, glisse-la pour la déplacer.';
   if (aide !== derAide) { $('aide').textContent = aide; $('aide').hidden = !aide; derAide = aide; }
 }
 
@@ -308,12 +408,41 @@ $('bt-reg').onclick = () => $('reglages').classList.add('ouvert');
 $('bt-fermer').onclick = () => $('reglages').classList.remove('ouvert');
 $('bt-maj').onclick = () => MT.refresh();
 $('radar').onclick = () => recentre();
-function choisit(nom) { mode = nom; $('bt-tapis').classList.toggle('actif', nom === 'tapis'); $('bt-gomme').classList.toggle('actif', nom === 'gomme'); }
+function choisit(nom) {
+  mode = nom; if (nom !== 'construire') { piece = null; fantome = null; origine = null; deplace = false; }
+  ['tapis', 'gomme', 'construire'].forEach(k => $('bt-' + k).classList.toggle('actif', nom === k));
+  majPalette();
+}
 $('bt-tapis').onclick = () => choisit('tapis');
 $('bt-gomme').onclick = () => choisit('gomme');
-$('bt-construire').onclick = () => { $('aide').textContent = 'Bientôt : de quoi poser de nouveaux bâtiments.'; $('aide').hidden = false; derAide = 'x'; setTimeout(() => { derAide = ''; }, 2500); };
+$('bt-construire').onclick = () => choisit(mode === 'construire' ? 'tapis' : 'construire');
+function tourner() { if (piece && L.CATALOGUE[piece].tourne) rotC = (rotC + 1) % 4; }
+addEventListener('keydown', e => { if (e.key === 'r' || e.key === 'R') tourner(); });
+// Palette : une carte par élément du catalogue ; les éléments pas encore débloqués sont grisés et disent à quelle commande.
+const pal = $('palette');
+Object.keys(L.CATALOGUE).forEach(id => {
+  const c = L.CATALOGUE[id], b = document.createElement('button'); b.className = 'carte'; b.dataset.id = id;
+  b.innerHTML = '<img src="img/' + c.sprite + '.webp" alt=""><span>' + c.nom + '</span><small></small>';
+  b.onclick = () => {
+    if (!L.disponible(m, id)) { dit('« ' + c.nom + ' » : pas encore. Je te l\'offre à la commande ' + (c.palier + 1) + '.', 3); return; }
+    piece = piece === id ? null : id; rotC = 0; fantome = null; majPalette();
+  };
+  pal.appendChild(b);
+});
+const bTourner = document.createElement('button'); bTourner.className = 'tourner'; bTourner.textContent = 'Tourner'; bTourner.onclick = tourner; pal.appendChild(bTourner);
+function majPalette() {
+  const etait = pal.hidden; pal.hidden = mode !== 'construire';
+  if (etait !== pal.hidden && W) ajuste(false);        // la carte rétrécit quand la palette s'ouvre
+  if (pal.hidden) return;
+  pal.querySelectorAll('.carte').forEach(b => {
+    const id = b.dataset.id, ok = L.disponible(m, id);
+    b.classList.toggle('sel', piece === id); b.classList.toggle('verrou', !ok);
+    b.querySelector('small').textContent = ok ? '' : 'Commande ' + (L.CATALOGUE[id].palier + 1);
+  });
+  bTourner.hidden = !(piece && L.CATALOGUE[piece].tourne);
+}
 $('vers').textContent = 'Version ' + VERSION;
-texteVib();
+texteVib(); majPalette();
 // Après pwa.js : son zoom (mode « site pour ordinateur » de Brave) doit être posé avant qu'on mesure l'écran.
 function demarre() { ajuste(true); requestAnimationFrame(boucle); }
 if (document.readyState === 'loading') addEventListener('DOMContentLoaded', demarre); else demarre();

@@ -11,6 +11,17 @@
   var m_id = 0;       // numéro d'objet : choisit quelle image de rondin ou de planche on dessine
   var COMMANDES = [6, 12, 24, 40, 60];
 
+  // Ce qu'on peut construire. `palier` : numéro de commande du Hub à atteindre (0 = dès le départ). Pour ajouter une machine : une ligne ici,
+  // son comportement dans maj() / accepter(), son image dans jeu.js.
+  var CATALOGUE = {
+    bucheron:  { nom: 'Abatteuse', w: 2, h: 1, palier: 0, tourne: true, foret: true, sprite: 'abatteuse-verte' },
+    scierie:   { nom: 'Scierie', w: 3, h: 2, palier: 0, tourne: false, sprite: 'scierie' },
+    jonction:  { nom: 'Jonction', w: 1, h: 1, palier: 1, noeud: true, sprite: 'repartiteur' },
+    croisement: { nom: 'Croisement', w: 1, h: 1, palier: 2, noeud: true, sprite: 'croisement' }
+  };
+  function dims(type, rot) { var c = CATALOGUE[type]; return (rot & 1) ? [c.h, c.w] : [c.w, c.h]; }
+  function disponible(m, type) { return CATALOGUE[type] && CATALOGUE[type].palier <= m.hub.idx; }
+
   function total(i) { return i < COMMANDES.length ? COMMANDES[i] : 60 + (i - COMMANDES.length + 1) * 20; }
   function cle(x, y) { return x + ',' + y; }
 
@@ -31,9 +42,13 @@
     for (x = 0; x < 8; x++) m.decor[cle(x, 15)] = 'arbre';
     for (x = 2; x < 4; x++) m.decor[cle(x, 14)] = 'arbre';
     for (y = 12; y < 15; y++) for (x = 7; x < 11; x++) m.decor[cle(x, y)] = 'lac';
-    [5, 7, 9].forEach(function (yy) { m.bat.push({ type: 'bucheron', x: 2, y: yy, w: 2, h: 1, t: Math.random() * 1.5 }); });
-    m.bat.push({ type: 'scierie', x: 6, y: 9, w: 3, h: 2, stock: 0, t: 0, sortie: 0, actif: false });
     return m;
+  }
+
+  // Disposition de la v0.2 (trois abatteuses et une scierie déjà posées) : sert à convertir les vieilles sauvegardes.
+  function installerDepart(m) {
+    [5, 7, 9].forEach(function (yy) { m.bat.push({ type: 'bucheron', x: 2, y: yy, w: 2, h: 1, rot: 1 - 1, t: 0 }); });
+    m.bat.push({ type: 'scierie', x: 6, y: 9, w: 3, h: 2, rot: 0, stock: 0, t: 0, sortie: 0, actif: false });
   }
 
   function batAt(m, x, y) {
@@ -52,11 +67,16 @@
     return 'vide';
   }
 
-  // Place un objet au début d'un tapis s'il y a de la place.
+  // Un croisement a deux voies (verticale et horizontale) : les objets qui le traversent ne se mélangent pas.
+  function liste(t, dm) {
+    if (t.kind !== 'croisement') return t.items;
+    return (dm & 1) ? (t.items2 || (t.items2 = [])) : t.items;
+  }
+  // Place un objet au début d'un tapis s'il y a de la place. `depuis` : sens dans lequel il se déplaçait en arrivant.
   function poser(t, type, depuis) {
-    var dernier = t.items[t.items.length - 1];
+    var l = liste(t, depuis), dernier = l[l.length - 1];
     if (dernier && dernier.t < ECART) return false;
-    t.items.push({ type: type, t: 0, de: depuis, id: (m_id = (m_id + 1) % 9973) });
+    l.push({ type: type, t: 0, de: depuis, dm: depuis, id: (m_id = (m_id + 1) % 9973) });
     return true;
   }
 
@@ -68,7 +88,7 @@
         var nx = x + DIRS[d][0], ny = y + DIRS[d][1];
         if (nx >= b.x && nx < b.x + b.w && ny >= b.y && ny < b.y + b.h) continue;
         var t = m.tapis[cle(nx, ny)];
-        if (!t) continue;
+        if (!t || t.kind) continue;
         var cx = nx + DIRS[t.dir][0], cy = ny + DIRS[t.dir][1];
         if (cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h) continue; // pointe vers le bâtiment : c'est une entrée
         if (res.indexOf(t) < 0) res.push(t);
@@ -98,6 +118,8 @@
         if (h.livre >= h.total) {
           m.events.push({ t: 'commande', idx: h.idx });
           h.idx++; h.livre = 0; h.total = total(h.idx);
+          var neufs = Object.keys(CATALOGUE).filter(function (k) { return CATALOGUE[k].palier === h.idx; });
+          if (neufs.length) m.events.push({ t: 'debloque', ids: neufs });
         } else m.events.push({ t: 'livre' });
         return true;
       }
@@ -107,22 +129,39 @@
     return false;
   }
 
-  function avancer(m, x, y, t, dt) {
-    var it = t.items, i;
+  // Essaie de passer l'objet de tête à la case voisine dans le sens d. Rend vrai s'il est passé.
+  function passe(m, x, y, d, f) {
+    var nx = x + DIRS[d][0], ny = y + DIRS[d][1], suivant = m.tapis[cle(nx, ny)], b;
+    if (suivant) {
+      if (!suivant.kind && suivant.dir === (d + 2) % 4) return false;   // tapis face à face : bloqué
+      return poser(suivant, f.type, d);
+    }
+    if ((b = batAt(m, nx, ny))) return accepter(m, b, f.type);
+    return false;
+  }
+
+  function avancerListe(m, x, y, t, it, dt) {
+    var i;
     for (i = 0; i < it.length; i++) {
       var lim = i === 0 ? 1 : it[i - 1].t - ECART;
       it[i].t = Math.min(it[i].t + VITESSE * dt, Math.max(lim, it[i].t));
     }
     var f = it[0];
     if (!f || f.t < 1) return;
-    var nx = x + DIRS[t.dir][0], ny = y + DIRS[t.dir][1];
-    var suivant = m.tapis[cle(nx, ny)], b;
-    if (suivant) {
-      if (suivant.dir === (t.dir + 2) % 4) return;           // tapis face à face : bloqué
-      if (poser(suivant, f.type, t.dir)) it.shift();
-    } else if ((b = batAt(m, nx, ny))) {
-      if (accepter(m, b, f.type)) it.shift();
-    }
+    if (t.kind === 'jonction') {                      // sort par n'importe quel côté qui s'éloigne, à tour de rôle
+      for (var k = 0; k < 4; k++) {
+        var d = ((t.rr || 0) + k) % 4;
+        if (d === (f.de + 2) % 4) continue;           // pas là d'où il vient
+        var v = m.tapis[cle(x + DIRS[d][0], y + DIRS[d][1])];
+        if (v && !v.kind && (v.dir + 2) % 4 === d) continue;   // ce tapis vient vers nous
+        if (passe(m, x, y, d, f)) { it.shift(); t.rr = d + 1; return; }
+      }
+    } else if (passe(m, x, y, t.kind === 'croisement' ? f.dm : t.dir, f)) it.shift();
+  }
+
+  function avancer(m, x, y, t, dt) {
+    avancerListe(m, x, y, t, t.items, dt);
+    if (t.items2) avancerListe(m, x, y, t, t.items2, dt);
   }
 
   function maj(m, dt) {
@@ -146,6 +185,48 @@
       var p = k.split(',');
       avancer(m, +p[0], +p[1], m.tapis[k], dt);
     }
+  }
+
+  // ---- Construire ----
+  function foretAutour(m, x, y, w, h) {
+    for (var i = x - 1; i <= x + w; i++) for (var j = y - 1; j <= y + h; j++) if (m.decor[cle(i, j)] === 'arbre') return true;
+    return false;
+  }
+  // Rend { ok, raison } : peut-on poser `type` ici, avec cette rotation ?
+  function peutConstruire(m, type, x, y, rot) {
+    var c = CATALOGUE[type];
+    if (!c) return { ok: false, raison: 'inconnu' };
+    if (!disponible(m, type)) return { ok: false, raison: 'verrouillé' };
+    var d = dims(type, rot || 0);
+    for (var i = x; i < x + d[0]; i++) for (var j = y; j < y + d[1]; j++) {
+      var g = genre(m, i, j);
+      if (g === null) return { ok: false, raison: 'hors de la carte' };
+      if (g === 'bloc') return { ok: false, raison: 'décor' };
+      if (g === 'bat') return { ok: false, raison: 'occupé' };
+      if (g === 'tapis' && !c.noeud) return { ok: false, raison: 'un tapis est dessus' };
+    }
+    if (c.foret && !foretAutour(m, x, y, d[0], d[1])) return { ok: false, raison: 'pas d\'arbres à côté' };
+    return { ok: true };
+  }
+  function construire(m, type, x, y, rot) {
+    if (!peutConstruire(m, type, x, y, rot).ok) return null;
+    var c = CATALOGUE[type];
+    if (c.noeud) { m.tapis[cle(x, y)] = { dir: 0, items: [], kind: type }; return m.tapis[cle(x, y)]; }
+    var d = dims(type, rot || 0), b = { type: type, x: x, y: y, w: d[0], h: d[1], rot: rot || 0, t: 0 };
+    if (type === 'scierie') { b.stock = 0; b.sortie = 0; b.actif = false; }
+    m.bat.push(b);
+    return b;
+  }
+  // Ce qui se trouve en (x, y) et qu'on peut ramasser : un bâtiment construit ou un nœud de tapis. Le Hub et le pont sont fixes.
+  function ramassable(m, x, y) {
+    var b = batAt(m, x, y);
+    if (b) return CATALOGUE[b.type] ? { bat: b, type: b.type, rot: b.rot || 0 } : null;
+    var t = m.tapis[cle(x, y)];
+    return t && t.kind ? { noeud: t, type: t.kind, rot: 0 } : null;
+  }
+  function retirer(m, r) {
+    if (r.bat) m.bat.splice(m.bat.indexOf(r.bat), 1);
+    else for (var k in m.tapis) if (m.tapis[k] === r.noeud) delete m.tapis[k];
   }
 
   // ---- Tracer au doigt ----
@@ -208,16 +289,25 @@
     }
   }
 
-  // ---- Sauvegarde (v1). Un changement de format se convertit à la lecture, sans rien effacer. ----
+  // ---- Sauvegarde (v2). Un changement de format se convertit à la lecture, sans rien effacer. ----
+  // v1 (v0.1 à 0.3) : tapis + commande du Hub, machines toujours aux mêmes places. v2 : on garde aussi les machines construites.
   function exporter(m) {
-    var t = [];
-    for (var k in m.tapis) { var p = k.split(','); t.push([+p[0], +p[1], m.tapis[k].dir]); }
-    return { v: 1, tapis: t, hub: { idx: m.hub.idx, livre: m.hub.livre, livreTotal: m.hub.livreTotal } };
+    var t = [], bat = [];
+    for (var k in m.tapis) { var p = k.split(','); t.push([+p[0], +p[1], m.tapis[k].dir, m.tapis[k].kind || 0]); }
+    m.bat.forEach(function (b) { if (CATALOGUE[b.type] && !CATALOGUE[b.type].noeud) bat.push([b.type, b.x, b.y, b.rot || 0]); });
+    return { v: 2, bat: bat, tapis: t, hub: { idx: m.hub.idx, livre: m.hub.livre, livreTotal: m.hub.livreTotal } };
   }
   function importer(m, s) {
     if (!s || typeof s !== 'object') return false;
+    if ((s.v | 0) < 2) installerDepart(m);
+    (s.bat || []).forEach(function (a) {
+      if (CATALOGUE[a[0]] && !CATALOGUE[a[0]].noeud) { var prec = m.hub.idx; m.hub.idx = 99; construire(m, a[0], a[1] | 0, a[2] | 0, a[3] | 0); m.hub.idx = prec; }
+    });
     (s.tapis || []).forEach(function (a) {
-      if (genre(m, a[0], a[1]) === 'vide' && a[2] >= 0 && a[2] < 4) poserTapis(m, a[0], a[1], a[2]);
+      var g = genre(m, a[0], a[1]);
+      if (g !== 'vide' || !(a[2] >= 0 && a[2] < 4)) return;
+      if (a[3] && CATALOGUE[a[3]] && CATALOGUE[a[3]].noeud) m.tapis[cle(a[0], a[1])] = { dir: 0, items: [], kind: a[3] };
+      else poserTapis(m, a[0], a[1], a[2]);
     });
     if (s.hub) {
       var i = Math.max(0, s.hub.idx | 0);
@@ -231,7 +321,8 @@
   var L = {
     DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, maj: maj, genre: genre, batAt: batAt, total: total, cle: cle,
     debutTrace: debutTrace, pasTrace: pasTrace, deplacerTrace: deplacerTrace, finTrace: finTrace, enleverTapis: enleverTapis,
-    poserTapis: poserTapis, exporter: exporter, importer: importer, sorties: sorties
+    poserTapis: poserTapis, exporter: exporter, importer: importer, sorties: sorties,
+    CATALOGUE: CATALOGUE, dims: dims, disponible: disponible, peutConstruire: peutConstruire, construire: construire, ramassable: ramassable, retirer: retirer
   };
   if (typeof module !== 'undefined') module.exports = L;
   racine.Logique = L;
