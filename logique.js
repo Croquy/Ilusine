@@ -9,28 +9,47 @@
   var CYCLE_SCIERIE = 1.3;
   var STOCK_SCIERIE = 4;
   var m_id = 0;       // numéro d'objet : choisit quelle image de rondin ou de planche on dessine
-  var COMMANDES = [6, 12, 24, 40, 60];
+  var CYCLE_PELLETEUSE = 4;       // 15 par minute
+  var CYCLE_CONCASSEUR = 4;       // 2 calcaire -> 1 bloc, 15 blocs par minute
+  var STOCK_CONCASSEUR = 8;
+  // Commandes du Hub, dans l'ordre (valeurs du dossier de jeu, onglet Production, à tester). `qui` : gaspard (chantier) ou mireille (recherche) ;
+  // `demande` : ce qu'il faut livrer. Terminer la commande numéro i fait avancer `hub.idx` à i + 1 et débloque ce qui a `palier: i + 1` dans CATALOGUE.
+  var COMMANDES = [
+    { qui: 'gaspard', demande: { planche: 20 } },
+    { qui: 'mireille', demande: { planche: 30 } },
+    { qui: 'mireille', demande: { calcaire: 20 } },
+    { qui: 'mireille', demande: { bloc: 20, planche: 20 } },
+    { qui: 'mireille', demande: { bloc: 40 } },
+    { qui: 'gaspard', demande: { planche: 60, bloc: 40 } }
+  ];
+  var OBJETS = ['planche', 'calcaire', 'bloc'];   // ce que le Hub range dans son stock (le bois brut est refusé)
+  function commande(i) {
+    if (i < COMMANDES.length) return COMMANDES[i];
+    var k = i - COMMANDES.length + 1;
+    return { qui: 'gaspard', demande: { planche: 60 + 20 * k, bloc: 40 + 10 * k } };
+  }
 
   // Ce qu'on peut construire. `palier` : numéro de commande du Hub à atteindre (0 = dès le départ). Pour ajouter une machine : une ligne ici,
   // son comportement dans maj() / accepter(), son image dans jeu.js.
   var CATALOGUE = {
     bucheron:  { nom: 'Abatteuse', w: 2, h: 1, palier: 0, tourne: true, foret: true, sprite: 'abatteuse-verte' },
     scierie:   { nom: 'Scierie', w: 3, h: 2, palier: 0, tourne: false, sprite: 'scierie' },
-    jonction:  { nom: 'Jonction', w: 1, h: 1, palier: 1, noeud: true, sprite: 'repartiteur' },
-    croisement: { nom: 'Croisement', w: 1, h: 1, palier: 2, noeud: true, sprite: 'croisement' }
+    pelleteuse: { nom: 'Pelleteuse', w: 2, h: 1, palier: 2, tourne: true, gisement: 'calcaire', sprite: 'excavatrice' },
+    concasseur: { nom: 'Concasseur', w: 3, h: 2, palier: 3, tourne: false, sprite: 'concasseur' },
+    jonction:  { nom: 'Jonction', w: 1, h: 1, palier: 4, noeud: true, sprite: 'repartiteur' },
+    croisement: { nom: 'Croisement', w: 1, h: 1, palier: 5, noeud: true, sprite: 'croisement' }
   };
   function dims(type, rot) { var c = CATALOGUE[type]; return (rot & 1) ? [c.h, c.w] : [c.w, c.h]; }
   function disponible(m, type) { return CATALOGUE[type] && CATALOGUE[type].palier <= m.hub.idx; }
 
-  function total(i) { return i < COMMANDES.length ? COMMANDES[i] : 60 + (i - COMMANDES.length + 1) * 20; }
   function cle(x, y) { return x + ',' + y; }
 
   // Ajuster ici pour changer la carte : tout le reste (dessin, tracé) s'en sert. 12 cases sur 16.
   function creerMonde() {
     var m = {
       w: 12, h: 16, temps: 0, bat: [], tapis: {}, decor: {}, events: [],
-      hub: { idx: 0, livre: 0, total: total(0), livreTotal: 0, mange: 0, refus: 0 },
-      stats: { bois: 0, planches: 0 }
+      hub: { idx: 0, stock: { planche: 0, calcaire: 0, bloc: 0 }, livreTotal: 0, mange: 0, refus: 0 },
+      stats: { bois: 0, planches: 0, calcaire: 0, blocs: 0 }
     };
     var x, y;
     // Les cases bloquées suivent le décor de img/ile.webp (12 x 16 cases) : forêt à gauche, rochers à droite, lac en bas.
@@ -39,6 +58,7 @@
     for (y = 0; y < m.h; y++) { m.decor[cle(0, y)] = 'arbre'; m.decor[cle(1, y)] = 'arbre'; }
     for (y = 0; y < 2; y++) for (x = 8; x < m.w; x++) m.decor[cle(x, y)] = 'roc';
     for (y = 2; y < 11; y++) { m.decor[cle(11, y)] = 'roc'; if (y > 2) m.decor[cle(10, y)] = 'roc'; }
+    for (x = 8; x < 10; x++) for (y = 5; y < 7; y++) m.decor[cle(x, y)] = 'calcaire';     // gisement de calcaire (2 x 2), dessiné par jeu.js
     for (x = 0; x < 8; x++) m.decor[cle(x, 15)] = 'arbre';
     for (x = 2; x < 4; x++) m.decor[cle(x, 14)] = 'arbre';
     for (y = 12; y < 15; y++) for (x = 7; x < 11; x++) m.decor[cle(x, y)] = 'lac';
@@ -91,6 +111,7 @@
         if (!t || t.kind) continue;
         var cx = nx + DIRS[t.dir][0], cy = ny + DIRS[t.dir][1];
         if (cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h) continue; // pointe vers le bâtiment : c'est une entrée
+        if (t.dir !== d && nbLiens(t) > 1) continue;                                // une ligne qui longe la machine ne lui prend rien : seul un bout de ligne ou un tapis qui s'éloigne
         if (res.indexOf(t) < 0) res.push(t);
       }
     }
@@ -110,15 +131,22 @@
       if (type === 'bois' && b.stock < STOCK_SCIERIE) { b.stock++; m.stats.bois++; return true; }
       return false;
     }
+    if (b.type === 'concasseur') {
+      if (type === 'calcaire' && b.stock < STOCK_CONCASSEUR) { b.stock++; return true; }
+      return false;
+    }
     if (b.type === 'hub' || b.type === 'pont') {
       var h = m.hub;
-      if (type === 'planche') {
-        h.livre++; h.livreTotal++; h.mange = 0.5;
+      if (OBJETS.indexOf(type) >= 0) {
+        h.stock[type] = (h.stock[type] || 0) + 1; h.livreTotal++; h.mange = 0.5;
         m.stats.livrees = (m.stats.livrees || 0) + 1;
-        if (h.livre >= h.total) {
+        var need = commande(h.idx).demande, fini = true;
+        for (var k in need) if ((h.stock[k] || 0) < need[k]) fini = false;
+        if (fini) {
+          for (var k2 in need) h.stock[k2] -= need[k2];
           m.events.push({ t: 'commande', idx: h.idx });
-          h.idx++; h.livre = 0; h.total = total(h.idx);
-          var neufs = Object.keys(CATALOGUE).filter(function (k) { return CATALOGUE[k].palier === h.idx; });
+          h.idx++;
+          var neufs = Object.keys(CATALOGUE).filter(function (k3) { return CATALOGUE[k3].palier === h.idx; });
           if (neufs.length) m.events.push({ t: 'debloque', ids: neufs });
         } else m.events.push({ t: 'livre' });
         return true;
@@ -172,6 +200,16 @@
       if (b.type === 'bucheron') {
         b.t += dt;
         if (b.t >= CYCLE_BUCHERON) { if (sortir(m, b, 'bois')) b.t = 0; else b.t = CYCLE_BUCHERON; }
+      } else if (b.type === 'pelleteuse') {
+        b.t += dt;
+        if (b.t >= CYCLE_PELLETEUSE) { if (sortir(m, b, 'calcaire')) { b.t = 0; m.stats.calcaire++; } else b.t = CYCLE_PELLETEUSE; }
+      } else if (b.type === 'concasseur') {
+        b.actif = false;
+        if (b.stock >= 2 && b.sortie < 3) {
+          b.actif = true; b.t += dt;
+          if (b.t >= CYCLE_CONCASSEUR) { b.t = 0; b.stock -= 2; b.sortie++; m.stats.blocs++; }
+        }
+        if (b.sortie > 0 && sortir(m, b, 'bloc')) b.sortie--;
       } else if (b.type === 'scierie') {
         b.actif = false;
         if (b.stock > 0 && b.sortie < 3) {
@@ -188,8 +226,8 @@
   }
 
   // ---- Construire ----
-  function foretAutour(m, x, y, w, h) {
-    for (var i = x - 1; i <= x + w; i++) for (var j = y - 1; j <= y + h; j++) if (m.decor[cle(i, j)] === 'arbre') return true;
+  function decorAutour(m, x, y, w, h, genre) {
+    for (var i = x - 1; i <= x + w; i++) for (var j = y - 1; j <= y + h; j++) if (m.decor[cle(i, j)] === genre) return true;
     return false;
   }
   // Rend { ok, raison } : peut-on poser `type` ici, avec cette rotation ?
@@ -205,7 +243,8 @@
       if (g === 'bat') return { ok: false, raison: 'occupé' };
       if (g === 'tapis' && !c.noeud) return { ok: false, raison: 'un tapis est dessus' };
     }
-    if (c.foret && !foretAutour(m, x, y, d[0], d[1])) return { ok: false, raison: 'pas d\'arbres à côté' };
+    if (c.foret && !decorAutour(m, x, y, d[0], d[1], 'arbre')) return { ok: false, raison: 'pas d\'arbres à côté' };
+    if (c.gisement && !decorAutour(m, x, y, d[0], d[1], c.gisement)) return { ok: false, raison: 'pas de ' + c.gisement + ' à côté' };
     return { ok: true };
   }
   function construire(m, type, x, y, rot) {
@@ -219,7 +258,7 @@
       return m.tapis[cle(x, y)];
     }
     var d = dims(type, rot || 0), b = { type: type, x: x, y: y, w: d[0], h: d[1], rot: rot || 0, t: 0 };
-    if (type === 'scierie') { b.stock = 0; b.sortie = 0; b.actif = false; }
+    if (type === 'scierie' || type === 'concasseur') { b.stock = 0; b.sortie = 0; b.actif = false; }
     m.bat.push(b);
     joindre(m); orienter(m);
     return b;
@@ -306,8 +345,10 @@
   var ES = {
     bucheron: { prod: 'bois', acc: [] },
     scierie: { prod: 'planche', acc: ['bois'] },
-    hub: { prod: null, acc: ['planche'] },
-    pont: { prod: null, acc: ['planche'] }
+    pelleteuse: { prod: 'calcaire', acc: [] },
+    concasseur: { prod: 'bloc', acc: ['calcaire'] },
+    hub: { prod: null, acc: ['planche', 'calcaire', 'bloc'] },
+    pont: { prod: null, acc: ['planche', 'calcaire', 'bloc'] }
   };
   // Rang d'une machine dans la chaîne : 0 = elle n'a besoin de rien (abatteuse), puis 1 + le rang de ce qui la fournit.
   function rang(type) {
@@ -462,7 +503,7 @@
     var t = [], bat = [];
     for (var k in m.tapis) { var p = k.split(','); t.push([+p[0], +p[1], m.tapis[k].dir, m.tapis[k].kind || 0, m.tapis[k].l || 0, m.tapis[k].fixe ? 1 : 0]); }
     m.bat.forEach(function (b) { if (CATALOGUE[b.type] && !CATALOGUE[b.type].noeud) bat.push([b.type, b.x, b.y, b.rot || 0]); });
-    return { v: 2, bat: bat, tapis: t, hub: { idx: m.hub.idx, livre: m.hub.livre, livreTotal: m.hub.livreTotal } };
+    return { v: 2, bat: bat, tapis: t, hub: { idx: m.hub.idx, stock: m.hub.stock, livreTotal: m.hub.livreTotal } };
   }
   function importer(m, s) {
     if (!s || typeof s !== 'object') return false;
@@ -480,16 +521,16 @@
       if (a[4] === undefined && m.tapis[cle(a[0], a[1])] && a[2] >= 0 && a[2] < 4) lier(m, a[0], a[1], a[0] + DIRS[a[2]][0], a[1] + DIRS[a[2]][1]);
     });
     if (s.hub) {
-      var i = Math.max(0, s.hub.idx | 0);
-      m.hub.idx = i; m.hub.total = total(i);
-      m.hub.livre = Math.min(Math.max(0, s.hub.livre | 0), m.hub.total - 1);
+      m.hub.idx = Math.max(0, s.hub.idx | 0);
+      var st = s.hub.stock || { planche: s.hub.livre | 0 };           // vieille sauvegarde : seulement des planches livrées
+      OBJETS.forEach(function (k) { m.hub.stock[k] = Math.max(0, st[k] | 0); });
       m.hub.livreTotal = Math.max(0, s.hub.livreTotal | 0);
     }
     return true;
   }
 
   var L = {
-    DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, maj: maj, genre: genre, batAt: batAt, total: total, cle: cle,
+    DIRS: DIRS, VITESSE: VITESSE, ECART: ECART, creerMonde: creerMonde, commande: commande, OBJETS: OBJETS, maj: maj, genre: genre, batAt: batAt, cle: cle,
     debutTrace: debutTrace, pasTrace: pasTrace, deplacerTrace: deplacerTrace, finTrace: finTrace, enleverTapis: enleverTapis,
     poserTapis: poserTapis, ES: ES, genreCase: genre, tournerTapis: tournerTapis, joindre: joindre, orienter: orienter, lier: lier, exporter: exporter, importer: importer, sorties: sorties,
     CATALOGUE: CATALOGUE, dims: dims, disponible: disponible, peutConstruire: peutConstruire, construire: construire, ramassable: ramassable, retirer: retirer

@@ -60,12 +60,12 @@ test('le Hub refuse le bois brut', () => {
 test('sauvegarde : aller-retour', () => {
   const m = depart();
   trace(m, [[4, 5], [6, 5]]);
-  m.hub.idx = 2; m.hub.total = L.total(2); m.hub.livre = 5;
+  m.hub.idx = 2; m.hub.stock.planche = 5;
   const m2 = L.creerMonde();
   L.importer(m2, JSON.parse(JSON.stringify(L.exporter(m))));
   assert.strictEqual(Object.keys(m2.tapis).length, 3);
   assert.strictEqual(m2.hub.idx, 2);
-  assert.strictEqual(m2.hub.livre, 5);
+  assert.strictEqual(m2.hub.stock.planche, 5);
 });
 
 test('construire : abatteuse seulement près des arbres, pas sur un tapis, rotation', () => {
@@ -81,18 +81,46 @@ test('construire : abatteuse seulement près des arbres, pas sur un tapis, rotat
   assert.ok(!L.peutConstruire(m, 'scierie', 10, 12, 0).ok, 'lac');
 });
 
-test('paliers : jonction et croisement verrouillés au départ, débloqués par les commandes du Hub', () => {
+test('paliers : pelleteuse, concasseur, jonction, croisement verrouillés au départ, débloqués par les commandes du Hub', () => {
   const m = L.creerMonde();
-  assert.ok(!L.disponible(m, 'jonction') && !L.disponible(m, 'croisement'));
+  for (const k of ['pelleteuse', 'concasseur', 'jonction', 'croisement']) assert.ok(!L.disponible(m, k), k);
   assert.ok(!L.peutConstruire(m, 'jonction', 5, 5, 0).ok);
-  m.hub.livre = m.hub.total - 1;
-  L.construire(m, 'scierie', 6, 9, 0);
-  // une planche livrée suffit pour finir la commande 1
-  const t = { items: [], dir: 0 };
-  m.tapis['5,4'] = t; t.items.push({ type: 'planche', t: 1, de: 0, dm: 0, id: 1 }); m.tapis['5,4'].dir = 0;
-  L.maj(m, 0.05);
-  assert.ok(m.events.some(e => e.t === 'debloque' && e.ids.includes('jonction')));
+  const livre = (type) => { m.tapis['5,4'] = { items: [{ type, t: 1, de: 0, dm: 0, id: 1 }], dir: 0, l: 0 }; L.maj(m, 0.05); };
+  m.hub.stock.planche = 19; livre('planche');                       // commande 1 (20 planches) finie
+  assert.strictEqual(m.hub.idx, 1); assert.ok(!L.disponible(m, 'pelleteuse'));
+  m.hub.stock.planche = 29; livre('planche');                       // commande 2 (30 planches) : pelleteuse
+  assert.ok(m.events.some(e => e.t === 'debloque' && e.ids.includes('pelleteuse')));
+  assert.ok(L.disponible(m, 'pelleteuse') && !L.disponible(m, 'concasseur'));
+  m.hub.stock.calcaire = 19; livre('calcaire');                     // commande 3 (20 calcaire) : concasseur
+  assert.ok(L.disponible(m, 'concasseur') && !L.disponible(m, 'jonction'));
+  m.hub.stock.bloc = 20; m.hub.stock.planche = 19; livre('planche'); // commande 4 (20 blocs et 20 planches) : jonction
   assert.ok(L.disponible(m, 'jonction') && !L.disponible(m, 'croisement'));
+  assert.strictEqual(m.hub.stock.bloc, 0);
+});
+
+test('le Hub refuse le bois brut et garde les surplus en stock', () => {
+  const m = L.creerMonde();
+  m.tapis['5,4'] = { items: [{ type: 'bois', t: 1, de: 0, dm: 0, id: 1 }], dir: 0, l: 0 };
+  L.maj(m, 0.05);
+  assert.ok(m.events.some(e => e.t === 'refus'));
+  m.hub.stock.planche = 25;                                        // plus que les 20 demandées
+  m.tapis['5,4'].items[0] = { type: 'planche', t: 1, de: 0, dm: 0, id: 1 };
+  L.maj(m, 0.05);
+  assert.strictEqual(m.hub.idx, 1);
+  assert.strictEqual(m.hub.stock.planche, 6);
+});
+
+test('pelleteuse : seulement contre le gisement de calcaire ; concasseur : 2 calcaire donnent 1 bloc', () => {
+  const m = L.creerMonde(); m.hub.idx = 9;
+  assert.ok(!L.peutConstruire(m, 'pelleteuse', 4, 9, 0).ok);
+  assert.ok(L.peutConstruire(m, 'pelleteuse', 6, 5, 0).ok, 'contre le gisement (8,5)');
+  const pel = L.construire(m, 'pelleteuse', 6, 5, 0), con = L.construire(m, 'concasseur', 6, 8, 0);
+  trace(m, [[6, 6], [6, 7]]);                       // pelleteuse (6..7,5) -> haut du concasseur (6..8,8..9)
+  assert.strictEqual(m.tapis['6,6'].dir, 2);
+  assert.strictEqual(m.tapis['6,7'].dir, 2);
+  trace(m, [[5, 8], [5, 7], [5, 6], [5, 5], [5, 4]]);  // sortie du concasseur vers le pont
+  for (let i = 0; i < 800 && m.hub.stock.bloc < 2; i++) L.maj(m, 0.05);
+  assert.ok(m.stats.calcaire >= 4 && m.hub.stock.bloc >= 2, 'des blocs arrivent au Hub : ' + JSON.stringify([m.stats, m.hub.stock]));
 });
 
 test('jonction : répartit entre deux sorties', () => {
@@ -218,4 +246,13 @@ test('tourner : au bout de 4 touches le tapis redevient automatique', () => {
   L.tournerTapis(m, 5, 9);
   assert.ok(!m.tapis['5,9'].fixe);
   assert.strictEqual(m.tapis['5,9'].dir, 1);
+});
+
+test('une ligne qui longe une machine ne lui prend pas sa production', () => {
+  const m = L.creerMonde(); m.hub.idx = 9;
+  L.construire(m, 'pelleteuse', 6, 5, 0);
+  trace(m, [[5, 9], [5, 8], [5, 7], [5, 6], [5, 5], [5, 4]]);          // passe à côté de la pelleteuse (6..7, 5), sans la toucher de face
+  for (let i = 0; i < 200; i++) L.maj(m, 0.05);
+  assert.strictEqual(m.hub.stock.calcaire, 0);
+  assert.ok(!Object.values(m.tapis).some(t => t.items.length), 'rien ne coule sur cette ligne');
 });
