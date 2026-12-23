@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.2.1';
+const VERSION = '0.2.2';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -14,8 +14,9 @@ window.sauver = sauver;
 const reg = Jeu.reglagesSonVibration('ilusine');
 
 // ---- Images ----
+const MACHINE_BOIS = 'abatteuse-verte';   // l'engin qui coupe le bois : 'abatteuse-verte' ou 'abatteuse-jaune' (choix d'Élise à confirmer)
 const NOMS = ['ile', 'tapis-droit', 'tapis-virage', 'tapis-debut', 'rondin-1', 'rondin-2', 'rondin-3', 'planche-1', 'planche-2', 'planche-3',
-  'excavatrice', 'scierie', 'hub', 'pont'];
+  'abatteuse-verte', 'abatteuse-jaune', 'scierie', 'hub', 'pont'];
 const IMG = {}; let chargees = 0;
 NOMS.forEach(n => { const i = new Image(); i.onload = () => chargees++; i.src = 'img/' + n + '.webp?v=' + VERSION; IMG[n] = i; });
 const pretes = () => chargees >= NOMS.length;
@@ -220,7 +221,7 @@ function dessineBatiments(t, c) {
     if (b.type === 'bucheron') {
       const tremble = b.t > 1.9 ? Math.sin(t * 60) * .8 : 0;
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 4, cy + h * .38, w * .46, h * .16, 0, 0, 7); ctx.fill();
-      dessineBatiment(IMG.excavatrice, cx + tremble, cy, w * 1.08);
+      dessineBatiment(IMG[MACHINE_BOIS], cx + tremble, cy, w * 1.12);
     } else if (b.type === 'scierie') {
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(cx + 5, p.y + h * .98, w * .5, h * .14, 0, 0, 7); ctx.fill();
       const hh = dessineBatiment(IMG.scierie, cx, cy + h * .02, w * 1.12);
@@ -272,7 +273,7 @@ function interface_() {
   }
   let aide = '';
   if (h.livreTotal === 0) {
-    if (!Object.keys(m.tapis).length) aide = 'Glisse ton doigt d\'une excavatrice jusqu\'à la scierie. Deux doigts : déplacer et zoomer.';
+    if (!Object.keys(m.tapis).length) aide = 'Glisse ton doigt d\'une abatteuse jusqu\'à la scierie. Deux doigts : déplacer et zoomer.';
     else if (m.stats.bois === 0) aide = 'Continue jusqu\'à la scierie : le tapis doit pointer vers elle.';
     else if (m.stats.planches === 0) aide = 'Le bois arrive. Les planches vont sortir.';
     else aide = 'Trace maintenant de la scierie jusqu\'au pont, vers le Hub.';

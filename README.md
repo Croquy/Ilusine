@@ -5,7 +5,7 @@ Dossier de jeu : https://claude.ai/artifact/8conrhdooBDkwaACpfszXk
 
 ## État : prototype 0.2.0 (la Prairie seulement, rendu réaliste)
 Question du proto : est-ce agréable de tracer des tapis au doigt ? (Élise : oui, validé sur téléphone avec la v0.1.)
-- Un doigt trace (excavatrice -> scierie -> pont vers le Hub, en haut). Deux doigts : déplacer et zoomer. Bouton viseur : recentrer.
+- Un doigt trace (abatteuse -> scierie -> pont vers le Hub, en haut). Deux doigts : déplacer et zoomer. Bouton viseur : recentrer.
 - Toucher un tapis sans bouger l'enlève ; revenir en arrière pendant un tracé défait la dernière case.
 - Carte de 12 x 16 cases ; à zoom 1, 7 cases en largeur (taille de case de la v0.1).
 - Pas encore : pierre, moulin, autres îles, intro, production appli fermée, son.
@@ -13,7 +13,7 @@ Question du proto : est-ce agréable de tracer des tapis au doigt ? (Élise : ou
 ## Fichiers
 - `logique.js` : règles (tapis, bâtiments, tracé, sauvegarde), testées par `node --test tests/*.test.js`.
 - `jeu.js` : dessin (canvas), caméra, doigts, interface. `index.html` : page.
-- `img/` : images (fond de l'île, tapis, rondins, planches, excavatrice, scierie, Hub, pont), générées par Élise, découpées par `outils/decouper.py`. Les zones bloquées (`logique.js`, `creerMonde`) suivent le décor de `img/ile.webp`.
+- `img/` : images (fond de l'île, tapis, rondins, planches, abatteuse, scierie, Hub, pont), générées par Élise, découpées par `outils/decouper.py`. Les zones bloquées (`logique.js`, `creerMonde`) suivent le décor de `img/ile.webp`.
 - `jeu-mobile.js` : copie de `Ref_coding/snippets/jeu-mobile.js` (corriger là-bas d'abord).
 - `pwa.js`, `sw.js`, `manifest.webmanifest`, `icons/` : appli installable, réseau d'abord.
 
