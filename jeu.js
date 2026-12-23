@@ -1,6 +1,6 @@
 // Îlusine : écran, dessin et doigts. La logique (tapis, bâtiments, tracé) est dans logique.js.
 // Rendu avec des images (dossier img/) : fond de l'île, tapis, machines, objets. Une doigt trace, deux doigts déplacent et zooment.
-const VERSION = '0.4.0';
+const VERSION = '0.4.1';
 const L = window.Logique, D = L.DIRS;
 const $ = id => document.getElementById(id);
 
@@ -117,6 +117,7 @@ toile.addEventListener('pointerdown', e => {
   if (doigts.size === 1 && !bloque) {
     if (e.button > 0) { panSimple = true; return; }                       // clic droit ou milieu : déplacer la carte
     if (mode === 'gomme') { gomme = true; efface(p); return; }
+    if (mode === 'tourner') { const cc = celluleDe(p); if (L.tournerTapis(m, cc.x, cc.y)) { sale = true; Jeu.vibre(10); } else panSimple = true; return; }
     if (mode === 'construire') { debutConstruction(p, e); return; }
     const cc = celluleDe(p); trace = L.debutTrace(m, cc.x, cc.y); panSimple = !trace;
   } else if (doigts.size === 2) {
@@ -380,6 +381,7 @@ function interface_() {
     else if (m.stats.planches === 0) aide = 'Le bois arrive. Les planches vont sortir.';
     else aide = 'Trace maintenant de la scierie jusqu\'au pont, vers le Hub.';
   }
+  if (mode === 'tourner') aide = 'Touche un tapis pour le tourner d\'un quart de tour. Un tapis tourné à la main ne change plus tout seul.';
   if (mode === 'construire' && piece && !aide) aide = 'Glisse sur la carte, relâche pour poser. Touche une machine pour la tourner, glisse-la pour la déplacer.';
   if (aide !== derAide) { $('aide').textContent = aide; $('aide').hidden = !aide; derAide = aide; }
 }
@@ -410,10 +412,11 @@ $('bt-maj').onclick = () => MT.refresh();
 $('radar').onclick = () => recentre();
 function choisit(nom) {
   mode = nom; if (nom !== 'construire') { piece = null; fantome = null; origine = null; deplace = false; }
-  ['tapis', 'gomme', 'construire'].forEach(k => $('bt-' + k).classList.toggle('actif', nom === k));
+  ['tapis', 'tourner', 'gomme', 'construire'].forEach(k => $('bt-' + k).classList.toggle('actif', nom === k));
   majPalette();
 }
 $('bt-tapis').onclick = () => choisit('tapis');
+$('bt-tourner').onclick = () => choisit(mode === 'tourner' ? 'tapis' : 'tourner');
 $('bt-gomme').onclick = () => choisit('gomme');
 $('bt-construire').onclick = () => choisit(mode === 'construire' ? 'tapis' : 'construire');
 function tourner() { if (piece && L.CATALOGUE[piece].tourne) rotC = (rotC + 1) % 4; }
